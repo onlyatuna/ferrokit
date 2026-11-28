@@ -481,7 +481,7 @@ impl PlatformMenu for CocoaMenu {
         *ferrokit_core::poison::lock_unpoisoned(&self.is_popped_up) = true;
         *ferrokit_core::poison::lock_unpoisoned(&self.popup_pos) = Some(screen_pos);
         if !self.ns_menu.is_nil() && should_invoke_native_popup() {
-            let cocoa_pos = crate::window::macos::qt_mac_flip_global_point(screen_pos);
+            let cocoa_pos = crate::window::macos::cocoa_flip_global_point(screen_pos);
             // SAFETY: `self.ns_menu` is live (released only in `Drop`); `popUpMenuPositioningItem:atLocation:inView:`
             // takes `(NSMenuItem * = nil, NSPoint, NSView * = nil)` in Cocoa screen coordinates.
             unsafe {
@@ -541,7 +541,7 @@ mod tests {
         assert!(menu.is_popped_up());
         assert_eq!(menu.popup_pos(), Some(screen_pos));
 
-        let expected_cocoa = crate::window::macos::qt_mac_flip_global_point(screen_pos);
+        let expected_cocoa = crate::window::macos::cocoa_flip_global_point(screen_pos);
         let calls = runtime.calls_for(ns_menu);
         assert_eq!(calls.len(), 1);
         assert_eq!(

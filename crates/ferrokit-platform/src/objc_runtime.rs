@@ -371,10 +371,10 @@ impl Drop for AutoreleasePool {
     }
 }
 
-/// The content view class: an `NSView` subclass named the platform NSView whose `-isFlipped` returns YES,
-/// like Qt's, registered with the runtime on first use.
+/// The content view class: an `NSView` subclass (`FerrokitNSView`) whose `-isFlipped` returns `YES`
+/// for top-left-origin view coordinates, registered with the Objective-C runtime on first use.
 #[cfg(target_os = "macos")]
-pub fn qnsview_class() -> Class {
+pub fn ferrokit_view_class() -> Class {
     extern "C" fn is_flipped(_this: *mut c_void, _cmd: *const c_void) -> BOOL {
         YES
     }
@@ -443,21 +443,24 @@ fn is_macos_at_least(major: NSInteger) -> bool {
     res != NO
 }
 
-/// The application delegate, an `NSObject` subclass named the Cocoa platform backend created
-/// once and never released (Qt's `sharedDelegate`). Its `-applicationDidFinishLaunching:` brings
-/// the application to the front like Qt's: it activates
-/// the application if it is not active, and on macOS 14 and later activates it again with all
-/// its windows. Neither happens when `QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM` is set.
+/// Process-wide `NSApplicationDelegate` (`FerrokitCocoaApplicationDelegate`), created once and
+/// retained for the lifetime of the process.
+///
+/// On `-applicationDidFinishLaunching:`, activates the application if inactive (and on macOS 14+
+/// activates all windows) unless `FERROKIT_MAC_DISABLE_FOREGROUND_TRANSFORM` or
+/// `QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM` is set. On `-applicationDidBecomeActive:`,
+/// polls the pasteboard for changes made while the application was backgrounded.
 #[cfg(target_os = "macos")]
-pub fn qcocoa_application_delegate() -> Id {
+pub fn ferrokit_application_delegate() -> Id {
     extern "C" fn did_finish_launching(
         _this: *mut c_void,
         _cmd: *const c_void,
         _notification: *mut c_void,
     ) {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if std::env::var_os("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM")
-                .is_some_and(|value| !value.is_empty())
+            let disabled = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+            if disabled("FERROKIT_MAC_DISABLE_FOREGROUND_TRANSFORM")
+                || disabled("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM")
             {
                 return;
             }
@@ -498,8 +501,6 @@ pub fn qcocoa_application_delegate() -> Id {
             }
         }));
     }
-    // `-applicationDidBecomeActive:`: report a pasteboard change made while the application was in
-    // the background (`dataChanged`); AppKit has no change notification.
     extern "C" fn did_become_active(
         _this: *mut c_void,
         _cmd: *const c_void,
@@ -510,12 +511,12 @@ pub fn qcocoa_application_delegate() -> Id {
         }));
     }
     // SAFETY: the closure runs once (LazyLock). Every runtime call receives values built here:
-    // `name` is a NUL-terminated `CString` (or a `c"..."` literal) alive across the call,
-    // `NSObject` always exists, `raw` is the pair returned by `objc_allocateClassPair` and is
-    // registered after its methods are added. `did_finish_launching` / `did_become_active` are
-    // `extern "C"` functions of (self, _cmd, notification) returning nothing, which is exactly the
-    // `v@:@` encoding passed. The delegate is created with `alloc` + `init` (no arguments) on the
-    // class just registered; the +1 is intentionally never released (see the doc comment).
+    // `name` is a NUL-terminated `CString` alive across the call, `NSObject` always exists,
+    // `raw` is the pair returned by `objc_allocateClassPair` and is registered after its methods
+    // are added. `did_finish_launching` / `did_become_active` are `extern "C"` functions of
+    // `(self, _cmd, notification)` returning nothing, matching `v@:@`. The delegate is created with
+    // `alloc` + `init` (no arguments) on the class just registered; the +1 is intentionally never
+    // released because the process-wide delegate outlives the run loop.
     static DELEGATE: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| unsafe {
         let mut class = objc_get_class("FerrokitCocoaApplicationDelegate");
         if class.is_nil() {

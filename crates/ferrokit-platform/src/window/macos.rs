@@ -194,18 +194,18 @@ impl CocoaNativeWindow {
         #[cfg(target_os = "macos")]
         let window_class = if flags.contains(WindowFlags::TOOLTIP) {
             // A tooltip never takes the keyboard focus: a plain borderless NSWindow refuses to
-            // become key, which is what `Qt::ToolTip` wants.
+            // become key, which matches tooltip semantics.
             Class::get("NSWindow").ok_or("Cannot find NSWindow class")?
         } else {
             // Windows that can take focus need `FerrokitNSWindow`: AppKit refuses key status to a
             // plain NSWindow without a title bar.
-            appkit::qnswindow_class()
+            appkit::ferrokit_window_class()
         };
         #[cfg(not(target_os = "macos"))]
         let window_class = Class::get("NSWindow").ok_or("Cannot find NSWindow class")?;
-        // Qt's content view is a the platform NSView, whose -isFlipped returns YES.
+        // Content views use `FerrokitNSView`, whose `-isFlipped` returns YES.
         #[cfg(target_os = "macos")]
-        let view_class = crate::objc_runtime::qnsview_class();
+        let view_class = crate::objc_runtime::ferrokit_view_class();
         #[cfg(not(target_os = "macos"))]
         let view_class = Class::get("FerrokitNSView").ok_or("Cannot find class FerrokitNSView")?;
 
@@ -238,7 +238,7 @@ impl CocoaNativeWindow {
         };
 
         // `releasedWhenClosed` defaults to YES: a user close would free the window we still own
-        // and `Drop` would then message freed memory. Qt:.
+        // and `Drop` would then message freed memory.
         // SAFETY: `ns_window` is the object initialised above (nil is a no-op); `setReleasedWhenClosed:`
         // takes one BOOL, matching `send_bool`.
         unsafe { ObjcMsg::send_bool(ns_window, Sel::register("setReleasedWhenClosed:"), false) };
@@ -247,7 +247,7 @@ impl CocoaNativeWindow {
         unsafe { ObjcMsg::send_str(ns_window, Sel::register("setTitle:"), title) };
 
         // SAFETY: `alloc` takes no arguments and returns an object, matching `send_class_0`;
-        // `view_class` is the the platform NSView class (registered by `qnsview_class`).
+        // `view_class` is `FerrokitNSView` (registered by `ferrokit_view_class`).
         let ns_view_alloc = unsafe { ObjcMsg::send_class_0(view_class, Sel::register("alloc")) };
         let view_rect = CGRect::new(0.0, 0.0, rect.width as f64, rect.height as f64);
         // SAFETY: `initWithFrame:` takes one NSRect, matching `send_rect`; the receiver is the
@@ -277,9 +277,7 @@ impl CocoaNativeWindow {
                 true,
             )
         };
-        // Qt: the platform NSView makes itself layer-backed and the backing store
-        // flushes into the view's layer (the Cocoa platform backend,;
-        // ), not into the view.
+        // Make the content view layer-backed so the backing store flushes into the view's CALayer.
         // SAFETY: `ns_view` is the view created above; `setWantsLayer:` takes one BOOL.
         unsafe { ObjcMsg::send_bool(ns_view, Sel::register("setWantsLayer:"), true) };
         // SAFETY: `ns_view` as above; `layer` takes no arguments and returns an object.
@@ -1701,12 +1699,12 @@ pub fn cocoa_style_mask(flags: WindowFlags) -> NSUInteger {
 }
 
 #[inline]
-pub fn qt_mac_flip_point(pos: Point, reference_height: i32) -> Point {
+pub fn cocoa_flip_point(pos: Point, reference_height: i32) -> Point {
     Point::new(pos.x, reference_height - pos.y)
 }
 
 #[inline]
-pub fn qt_mac_flip_rect(rect: Rect, reference_height: i32) -> Rect {
+pub fn cocoa_flip_rect(rect: Rect, reference_height: i32) -> Rect {
     Rect::new(
         rect.x,
         reference_height - (rect.y + rect.height),
@@ -1715,16 +1713,41 @@ pub fn qt_mac_flip_rect(rect: Rect, reference_height: i32) -> Rect {
     )
 }
 
-/// Height of the primary screen (the one with the menu bar, `[NSScreen screens][0]`), the
-/// reference of every Qt top-left <-> Cocoa bottom-left conversion.
+/// Height of the primary screen (`[NSScreen screens][0]`), used as the reference height for
+/// top-left <-> Cocoa bottom-left coordinate conversions.
 #[inline]
-pub fn qt_mac_primary_screen_height() -> i32 {
+pub fn cocoa_primary_screen_height() -> i32 {
     crate::screen::CocoaScreen::primary_height()
 }
-/// Queries an `NSWindow`'s live content rect (the Cocoa window backend is the content area, not
-/// the frame with the title bar) and flips it from Cocoa bottom-left desktop coordinates to
-/// Qt's top-left desktop coordinates. Each component is rounded as `QRectF::toRect()` rounds
-/// (round-half-away-from-zero), including the fractional origins of secondary monitors.
+
+#[inline]
+pub fn cocoa_flip_global_point(pos: Point) -> Point {
+    cocoa_flip_point(pos, cocoa_primary_screen_height())
+}
+
+#[inline]
+pub fn cocoa_flip_global_rect(rect: Rect) -> Rect {
+    cocoa_flip_rect(rect, cocoa_primary_screen_height())
+}
+
+#[inline]
+pub fn qt_mac_flip_point(pos: Point, reference_height: i32) -> Point {
+    cocoa_flip_point(pos, reference_height)
+}
+
+#[inline]
+pub fn qt_mac_flip_rect(rect: Rect, reference_height: i32) -> Rect {
+    cocoa_flip_rect(rect, reference_height)
+}
+
+/// Height of the primary screen (`[NSScreen screens][0]`).
+#[inline]
+pub fn qt_mac_primary_screen_height() -> i32 {
+    cocoa_primary_screen_height()
+}
+
+/// Queries an `NSWindow`'s live content rect (not the outer frame with the title bar) and flips
+/// it from Cocoa bottom-left desktop coordinates to top-left desktop coordinates.
 pub fn window_flipped_geometry(window: Id) -> Rect {
     if !window.is_nil() {
         // SAFETY: `window` is live from `new` to `Drop`; `frame` takes no arguments
@@ -1739,7 +1762,7 @@ pub fn window_flipped_geometry(window: Id) -> Rect {
                 frame,
             )
         };
-        let primary_height = qt_mac_primary_screen_height() as f64;
+        let primary_height = cocoa_primary_screen_height() as f64;
         let top_left_y = primary_height - rect.origin.y - rect.size.height;
         return Rect::new(
             rect.origin.x.round() as i32,
@@ -1751,8 +1774,7 @@ pub fn window_flipped_geometry(window: Id) -> Rect {
     Rect::new(0, 0, 0, 0)
 }
 
-/// The `NSWindow` frame rect (with title bar) whose content rect is Qt's top-left global
-/// `rect`: `frameRectForContentRect:` of the Cocoa window backend's native rect.
+/// The `NSWindow` frame rect (with title bar) whose content rect corresponds to top-left `rect`.
 fn native_frame_rect(window: Id, rect: Rect) -> CGRect {
     // SAFETY: `window` is live (callers pass `self.ns_window`); `frameRectForContentRect:` takes
     // one NSRect and returns an NSRect, matching `send_rect_arg_rect_return`.
@@ -1764,10 +1786,10 @@ fn native_frame_rect(window: Id, rect: Rect) -> CGRect {
         )
     }
 }
-/// the Cocoa platform backend: Qt's top-left global rect as the
-/// bottom-left rect AppKit expects.
+
+/// Converts a top-left global rect into the bottom-left `CGRect` AppKit expects.
 fn native_rect(rect: Rect) -> CGRect {
-    let flipped = qt_mac_flip_global_rect(rect);
+    let flipped = cocoa_flip_global_rect(rect);
     CGRect::new(
         flipped.x as f64,
         flipped.y as f64,
@@ -1778,10 +1800,10 @@ fn native_rect(rect: Rect) -> CGRect {
 
 #[inline]
 pub fn qt_mac_flip_global_point(pos: Point) -> Point {
-    qt_mac_flip_point(pos, qt_mac_primary_screen_height())
+    cocoa_flip_global_point(pos)
 }
 
 #[inline]
 pub fn qt_mac_flip_global_rect(rect: Rect) -> Rect {
-    qt_mac_flip_rect(rect, qt_mac_primary_screen_height())
+    cocoa_flip_global_rect(rect)
 }
