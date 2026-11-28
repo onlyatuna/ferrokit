@@ -1814,4 +1814,249 @@ mod tests {
         };
         assert_eq!(layout.grapheme_advances(&[0, 1, 2, 3]), vec![5.0, 5.0, 6.0]);
     }
+
+    #[test]
+    fn grapheme_advances_of_empty_text_are_empty() {
+        assert!(GlyphLayout::empty().grapheme_advances(&[0]).is_empty());
+        assert!(GlyphLayout::empty().grapheme_advances(&[]).is_empty());
+    }
+
+    #[test]
+    fn grapheme_advances_divide_a_ligature_evenly() {
+        let layout = GlyphLayout {
+            glyphs: vec![PositionedGlyph {
+                glyph_id: 10,
+                font_index: 0,
+                x: 0.0,
+                y: 0.0,
+                cluster: 0,
+                advance: 12.0,
+            }],
+            width: 12.0,
+        };
+        assert_eq!(layout.grapheme_advances(&[0, 1, 2]), vec![6.0, 6.0]);
+    }
+
+    #[test]
+    fn grapheme_advances_keep_kerning_on_the_first_glyph_of_the_pair() {
+        let layout = GlyphLayout {
+            glyphs: vec![
+                PositionedGlyph {
+                    glyph_id: 1,
+                    font_index: 0,
+                    x: 0.0,
+                    y: 0.0,
+                    cluster: 0,
+                    advance: 7.5,
+                },
+                PositionedGlyph {
+                    glyph_id: 2,
+                    font_index: 0,
+                    x: 7.5,
+                    y: 0.0,
+                    cluster: 1,
+                    advance: 8.0,
+                },
+            ],
+            width: 15.5,
+        };
+        assert_eq!(layout.grapheme_advances(&[0, 1, 2]), vec![7.5, 8.0]);
+    }
+
+    #[test]
+    fn grapheme_advances_are_in_logical_order_for_right_to_left_glyphs() {
+        let layout = GlyphLayout {
+            glyphs: vec![
+                PositionedGlyph {
+                    glyph_id: 2,
+                    font_index: 0,
+                    x: 0.0,
+                    y: 0.0,
+                    cluster: 2,
+                    advance: 9.0,
+                },
+                PositionedGlyph {
+                    glyph_id: 1,
+                    font_index: 0,
+                    x: 9.0,
+                    y: 0.0,
+                    cluster: 0,
+                    advance: 5.0,
+                },
+            ],
+            width: 14.0,
+        };
+        assert_eq!(layout.grapheme_advances(&[0, 2, 4]), vec![5.0, 9.0]);
+    }
+
+    #[test]
+    fn grapheme_advances_merge_marks_into_their_base_grapheme() {
+        let layout = GlyphLayout {
+            glyphs: vec![
+                PositionedGlyph {
+                    glyph_id: 1,
+                    font_index: 0,
+                    x: 0.0,
+                    y: 0.0,
+                    cluster: 0,
+                    advance: 7.0,
+                },
+                PositionedGlyph {
+                    glyph_id: 2,
+                    font_index: 0,
+                    x: 7.0,
+                    y: 0.0,
+                    cluster: 0,
+                    advance: 0.0,
+                },
+                PositionedGlyph {
+                    glyph_id: 3,
+                    font_index: 0,
+                    x: 7.0,
+                    y: 0.0,
+                    cluster: 3,
+                    advance: 6.0,
+                },
+            ],
+            width: 13.0,
+        };
+        assert_eq!(layout.grapheme_advances(&[0, 3, 4]), vec![7.0, 6.0]);
+    }
+
+    #[test]
+    fn lcd_glyph_at_ignores_the_pen_position_without_subpixel_positions() {
+        let face = Arc::new(MockGlyphFace::new(false, vec!['A']));
+        let engine = FontEngine::new(face.clone());
+        let first = engine.rasterize_lcd_glyph_at(10, 16.0, 1.0, 0).unwrap().1;
+        let second = engine.rasterize_lcd_glyph_at(10, 16.0, 1.0, 48).unwrap().1;
+        assert_eq!(first[0], 0);
+        assert_eq!(second[0], 0);
+        assert_eq!(face.lcd_calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn lcd_glyph_at_renders_each_subpixel_offset_once() {
+        let face = Arc::new(MockGlyphFace::new(true, vec!['A']));
+        let engine = FontEngine::new(face.clone());
+        for &x in &[0i64, 16, 32, 0, 16, 32] {
+            let bmp = engine.rasterize_lcd_glyph_at(10, 16.0, 1.0, x).unwrap().1;
+            assert_eq!(bmp[0], ((x & 63) / 16) as u8);
+        }
+        assert_eq!(face.lcd_calls.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn only_real_emoji_sequences_need_the_emoji_fallback() {
+        assert!(GlyphLayout::has_emoji_sequence("👩\u{200d}🔬"));
+        assert!(GlyphLayout::has_emoji_sequence("1\u{fe0f}\u{20e3}"));
+        assert!(GlyphLayout::has_emoji_sequence("🇺🇸"));
+        assert!(GlyphLayout::has_emoji_sequence("❤\u{fe0f}"));
+
+        assert!(!GlyphLayout::has_emoji_sequence("Hello"));
+        assert!(!GlyphLayout::has_emoji_sequence("ب\u{200d}ت"));
+        assert!(!GlyphLayout::has_emoji_sequence("a\u{fe0f}"));
+        assert!(!GlyphLayout::has_emoji_sequence("🇺"));
+    }
+
+    #[test]
+    fn unrounded_layout_advances_are_rounded_once_without_subpixel_advances() {
+        let face = Arc::new(MockGlyphFace::new(false, vec!['a', 'b']));
+        let engine = FontEngine::new(face);
+        let font = Font::new("Mock", 15.0);
+        let layout = GlyphLayout::shape_with_engines("ab", &font, &[engine]);
+        let expected = if crate::text::font_database::layout_has_subpixel_advances() {
+            7.5
+        } else {
+            8.0
+        };
+        assert_eq!(layout.glyphs.len(), 2);
+        assert_eq!(layout.glyphs[0].advance, expected);
+        assert_eq!(layout.glyphs[1].advance, expected);
+        assert_eq!(layout.width, expected * 2.0);
+    }
+
+    #[test]
+    fn test_glyph_layout_empty_and_whitespace() {
+        let face: SharedGlyphFace = Arc::new(MockGlyphFace::new(false, vec!['a']));
+        let font = Font::new("Mock", 16.0);
+        let empty = GlyphLayout::shape_with_face("", &font, Arc::clone(&face));
+        assert!(empty.glyphs.is_empty());
+        assert_eq!(empty.width, 0.0);
+
+        let ws = GlyphLayout::shape_with_face("   ", &font, face);
+        assert_eq!(ws.glyphs.len(), 3);
+        assert!(ws.width > 0.0);
+    }
+
+    #[test]
+    fn test_glyph_layout_partition_into_runs() {
+        let primary = FontEngine::new(Arc::new(MockGlyphFace::new(false, vec!['a', 'b'])));
+        let fallback = FontEngine::new(Arc::new(MockGlyphFace::new(false, vec!['α', 'β'])));
+        let runs = GlyphLayout::partition_into_runs("abαβa", &[primary, fallback]);
+        assert_eq!(
+            runs,
+            vec![
+                FontRun {
+                    text: "ab",
+                    engine_index: 0,
+                },
+                FontRun {
+                    text: "αβ",
+                    engine_index: 1,
+                },
+                FontRun {
+                    text: "a",
+                    engine_index: 0,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn test_glyph_layout_emoji_fallback() {
+        let primary = FontEngine::new(Arc::new(MockGlyphFace::new(false, vec!['a', 'b'])));
+        let emoji = FontEngine::new(Arc::new(MockGlyphFace::new(false, vec!['😀'])));
+        let font = Font::new("Mock", 16.0);
+        let layout = GlyphLayout::shape_with_engines("a😀b", &font, &[primary, emoji]);
+        assert_eq!(layout.glyphs.len(), 3);
+        assert_eq!(layout.glyphs[0].font_index, 0);
+        assert_eq!(layout.glyphs[1].font_index, 1);
+        assert_eq!(layout.glyphs[2].font_index, 0);
+    }
+
+    #[test]
+    fn test_glyph_layout_fontdue_shaping() {
+        let face: SharedGlyphFace = Arc::new(MockGlyphFace::new(false, vec!['H', 'i']));
+        let font = Font::new("Mock", 16.0);
+        let layout = GlyphLayout::shape_with_face("Hi", &font, face);
+        assert_eq!(layout.glyphs.len(), 2);
+        assert!(layout.glyphs[0].x <= layout.glyphs[1].x);
+        let sum: f32 = layout.glyphs.iter().map(|g| g.advance).sum();
+        assert!((layout.width - sum).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_glyph_layout_multi_engine_raw_opentype_shaping() {
+        let bytes = include_bytes!("../../tests/data/oracle_text.ttf").to_vec();
+        let data = SharedFontData::from_vec(bytes);
+        let primary = FontEngine::new(Arc::new(MockGlyphFace::new(false, vec!['A', 'B'])))
+            .with_raw_data(data.clone());
+        let fallback =
+            FontEngine::new(Arc::new(MockGlyphFace::new(false, vec!['C']))).with_raw_data(data);
+        let font = Font::new("FerrokitOracleText", 16.0);
+        let layout = GlyphLayout::shape_with_engines("ABC", &font, &[primary, fallback]);
+        assert_eq!(layout.glyphs.len(), 3);
+        assert!(layout.width > 0.0);
+    }
+
+    #[test]
+    fn test_glyph_layout_rustybuzz_tnum() {
+        let bytes = include_bytes!("../../tests/data/oracle_text.ttf");
+        let rb_face = rustybuzz::Face::from_slice(bytes, 0).expect("valid oracle font");
+        let mut font = Font::new("FerrokitOracleText", 16.0);
+        font.set_feature(FontTag::TNUM, 1);
+        let layout = GlyphLayout::shape_with_rustybuzz("0123456789", &font, &rb_face);
+        assert_eq!(layout.glyphs.len(), 10);
+        assert!(layout.width > 0.0);
+    }
 }
