@@ -5,9 +5,11 @@ use crate::text::color_glyph::SkiaPathBuilder;
 use crate::text::font::SharedFontData;
 use crate::text::glyph_face::{GlyphFace, GlyphMetrics, LineMetrics, exceeds_glyph_budget};
 use ab_glyph_rasterizer::{Point, Rasterizer, point};
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+use rustybuzz::ttf_parser::PlatformId;
 #[cfg(all(unix, not(target_os = "macos")))]
 use rustybuzz::ttf_parser::cmap::Format;
-use rustybuzz::ttf_parser::{Face, GlyphId, OutlineBuilder, PlatformId, Tag};
+use rustybuzz::ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tiny_skia::{PathBuilder, Transform};

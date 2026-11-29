@@ -336,15 +336,87 @@ mod tests {
         assert!(!runs[2].is_rtl());
     }
 
+    fn starts(text: &str) -> Vec<usize> {
+        let mut starts: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+        starts.push(text.len());
+        starts
+    }
+
     #[test]
-    fn visual_order_reorders_nested_levels() {
-        assert!(visual_order(&[]).is_empty());
-        assert_eq!(visual_order(&[0, 0, 0]), vec![0, 1, 2]);
-        assert_eq!(visual_order(&[1, 1, 1]), vec![2, 1, 0]);
-        // LTR base with RTL run and embedded LTR digits:
-        // levels [0, 1, 2, 2, 1, 0]
-        // level 2: [0, 1, 3, 2, 4, 5]
-        // level 1: [0, 4, 2, 3, 1, 5]
-        assert_eq!(visual_order(&[0, 1, 2, 2, 1, 0]), vec![0, 4, 2, 3, 1, 5]);
+    fn left_to_right_text_needs_no_levels() {
+        assert!(grapheme_levels("abc def", &starts("abc def"), false).is_empty());
+        assert!(grapheme_levels("a \u{e9}b", &starts("a \u{e9}b"), false).is_empty());
+    }
+
+    #[test]
+    fn hebrew_letters_are_one_right_to_left_run() {
+        let text = "abc \u{5d0}\u{5d1}\u{5d2} def";
+        let levels = grapheme_levels(text, &starts(text), false);
+        assert_eq!(levels, vec![0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0]);
+        let runs = level_runs(&levels);
+        assert_eq!(runs.len(), 3);
+        assert_eq!((runs[1].start, runs[1].end, runs[1].is_rtl()), (4, 7, true));
+    }
+
+    #[test]
+    fn the_first_strong_character_sets_the_base_direction() {
+        assert!(!is_rtl("abc \u{5d0}"));
+        assert!(is_rtl("\u{5d0}\u{5d1} abc"));
+        assert!(is_rtl("12 \u{5d0}"));
+        assert!(!is_rtl("12 345"));
+        let text = "\u{5d0}\u{5d1} abc";
+        assert_eq!(
+            grapheme_levels(text, &starts(text), true),
+            vec![1, 1, 1, 2, 2, 2]
+        );
+    }
+
+    #[test]
+    fn digits_inside_right_to_left_text_go_up_one_level() {
+        let text = "\u{5d0}12\u{5d1}";
+        assert_eq!(grapheme_levels(text, &starts(text), true), vec![1, 2, 2, 1]);
+    }
+
+    #[test]
+    fn visual_order_reverses_odd_runs_and_nested_runs_twice() {
+        assert_eq!(visual_order(&[0, 1, 0]), vec![0, 1, 2]);
+        assert_eq!(
+            visual_order(&[1, 1]),
+            vec![0, 1].into_iter().rev().collect::<Vec<_>>()
+        );
+        assert_eq!(visual_order(&[1, 2, 1]), vec![2, 1, 0]);
+        assert_eq!(visual_order(&[0, 1, 2, 1, 0]), vec![0, 3, 2, 1, 4]);
+        assert_eq!(visual_order(&[0, 0]), vec![0, 1]);
+    }
+
+    #[test]
+    fn white_space_before_a_tab_or_the_end_goes_back_to_the_base_level() {
+        // UAX #9 Rule L1 across the full text: whitespace before a tab or at the end resets to base.
+        let text = "ab \tcd e ";
+        assert_eq!(
+            grapheme_levels(text, &starts(text), true),
+            vec![2, 2, 1, 1, 2, 2, 2, 2, 1]
+        );
+    }
+
+    #[test]
+    fn boundary_neutrals_take_the_lower_level_of_their_neighbours() {
+        let text = "\u{5d0}\u{200d}ab";
+        assert_eq!(
+            grapheme_levels(text, &starts(text), false),
+            vec![1, 0, 0, 0]
+        );
+        let text = "ab\u{200d}\u{5d0}";
+        assert_eq!(
+            grapheme_levels(text, &starts(text), false),
+            vec![0, 0, 0, 1]
+        );
+    }
+
+    #[test]
+    fn isolates_hide_their_text_from_the_base_direction() {
+        assert!(!is_rtl("\u{2067}\u{5d0}\u{2069}abc"));
+        assert!(is_rtl("\u{2066}abc\u{2069}\u{5d0}"));
+        assert!(is_rtl("\u{2067}\u{2066}abc\u{2069}\u{5d0}\u{2069} \u{5d1}"));
     }
 }

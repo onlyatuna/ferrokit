@@ -197,7 +197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trunc_fixed_26_6_truncates_toward_zero() {
+    fn pen_positions_keep_a_64th_of_a_pixel() {
         assert_eq!(trunc_fixed_26_6(0.0), 0.0);
         assert_eq!(trunc_fixed_26_6(1.5), 1.5);
         assert_eq!(trunc_fixed_26_6(-1.5), -1.5);
