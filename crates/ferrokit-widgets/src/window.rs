@@ -929,27 +929,26 @@ fn run_deferred_render(window_id: ObjectId) {
     state.render_phase();
 }
 
-/// `QRect::center`: the middle of the first and last pixel, `x + (w - 1) / 2` rounded toward
-/// zero (`qrect.h:253-257`). ferrokit' `Rect::center` is `x + w / 2`.
-fn qt_rect_centre(r: Rect) -> Point {
-    let mid = |a: i32, len: i32| ((2 * i64::from(a) + i64::from(len) - 1) / 2) as i32;
+/// Inclusive pixel midpoint of `r`: `x + (w - 1) / 2` rounded toward zero.
+fn inclusive_rect_center(r: Rect) -> Point {
+    let mid =
+        |origin: i32, extent: i32| ((2 * i64::from(origin) + i64::from(extent) - 1) / 2) as i32;
     Point::new(mid(r.x, r.width), mid(r.y, r.height))
 }
 
-/// `QWindowPrivate::screenForGeometry`: `current` if it holds the
-/// rect's centre, else the first screen that does, else the last screen the rect intersects,
-/// else `current`.
+/// Returns the screen containing `rect`'s center (`current` preferred), or the last screen
+/// intersecting `rect`, falling back to `current`.
 fn screen_for_geometry(
     rect: Rect,
     current: Box<dyn ferrokit_platform::screen::PlatformScreen>,
 ) -> Box<dyn ferrokit_platform::screen::PlatformScreen> {
-    let centre = qt_rect_centre(rect);
-    if current.geometry().contains(centre) {
+    let center = inclusive_rect_center(rect);
+    if current.geometry().contains(center) {
         return current;
     }
     let mut fallback = current;
     for screen in platform().screens() {
-        if screen.geometry().contains(centre) {
+        if screen.geometry().contains(center) {
             return screen;
         }
         if screen.geometry().intersects(&rect) {
@@ -1400,10 +1399,7 @@ impl Window {
         self.root_widget.borrow().mask()
     }
 
-    /// A top-level window whose parent is `parent`, as `QWidget(parent, flags)` makes one when
-    /// `flags` hold a window type (`Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint`
-    /// for a tool window): its own native window, which `parent` owns (see
-    /// [`Window::set_transient_parent`]).
+    /// Creates a top-level window whose transient parent is `parent`.
     pub fn with_parent(
         parent: &Window,
         title: &str,
@@ -2308,9 +2304,9 @@ fn do_render_and_present(
     };
     let logical_size = Size::new(geometry.width, geometry.height);
 
-    // --- Lazy Backing Store Resize (Qt QWidgetRepaintManager::paintAndFlush parity) ---
-    // If the backing store dimensions or DPR differ from the required top-level size,
-    // reallocate lazily here, and mark the entire window dirty so the new buffer is fully painted.
+    // --- Lazy Backing Store Resize ---
+    // Reallocate the backing store if its size or DPR changed, and mark the window dirty so the
+    // new buffer is repainted in full.
     let dbg_bs = ferrokit_platform::resize_debug::start();
     if backing_store.resize_to_native(logical_size, dpr, platform_window.native_size()) {
         ferrokit_platform::resize_debug::count(
@@ -2489,7 +2485,7 @@ impl WindowEventHandler {
                 None => false,
             };
             if !handled {
-                // QWidget::mouseDoubleClickEvent default: mousePressEvent.
+                // Unhandled double clicks fall back to the mouse press handler.
                 if let Some(cb) = self.mouse_press_cb.borrow().as_ref() {
                     cb(pos, button);
                 }

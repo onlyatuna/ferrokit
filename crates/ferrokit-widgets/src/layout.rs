@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-only
+//! Box and grid layout containers, spacer items, and layout trait.
+
 use crate::layout_engine::{
     ItemLimits, LAYOUT_SIZE_MAX, TrackConstraint, alignment_rect, compute_expanding_limit,
     distribute_multi_box, find_size, init_empty_multi_box, item_expanding,
@@ -9,42 +11,32 @@ use crate::size_policy::Policy;
 use crate::widget::{EmptyWidget, Widget, WidgetRef};
 use ferrokit_gui::application::GuiApplication;
 use ferrokit_gui::geometry::primitives::{Margins, Rect, Size};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell};
+use std::rc::Rc;
 
+/// Orientation of a [`BoxLayout`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     TopToBottom,
     LeftToRight,
 }
 
-/// `Qt::Alignment` of a layout item (`QLayoutItem::setAlignment`): where the item sits in the
-/// space the layout gives it. With no flag on an axis the item fills that axis (up to its maximum
-/// size); with a flag it shrinks to its size hint and is placed by the flag. The same type aligns
-/// a layout, a `Label`'s text and a text block, as `Qt::Alignment` does.
 pub use ferrokit_gui::Alignment;
 
-/// the layout: how the layout constrains the owner widget of a
-/// top-level layout. Nested layouts ignore it.
-#[allow(clippy::enum_variant_names)] // Qt's names.
+/// Constraint governing how a layout interacts with its host widget's size bounds.
+#[allow(clippy::enum_variant_names)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SizeConstraint {
-    /// A window's minimum becomes the layout's total minimum size; a child widget's becomes 0. An
-    /// axis with an explicit minimum (`set_minimum_size`) keeps it.
     #[default]
     SetDefaultConstraint,
-    /// The owner is not constrained.
     SetNoConstraint,
-    /// The owner's minimum becomes the layout's total minimum size.
     SetMinimumSize,
-    /// The owner's minimum and maximum become the layout's total size hint.
     SetFixedSize,
-    /// The owner's maximum becomes the layout's total maximum size.
     SetMaximumSize,
-    /// The owner's minimum and maximum become the layout's total minimum and maximum sizes.
     SetMinAndMaxSize,
 }
 
-/// a spacer layout item: a blank box with a size hint and a size policy.
+/// Blank space item participating in layout distribution according to its size policies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpacerItem {
     pub width: i32,
@@ -54,6 +46,7 @@ pub struct SpacerItem {
 }
 
 impl SpacerItem {
+    /// Creates a new spacer item with the given base dimensions and axis policies.
     pub const fn new(width: i32, height: i32, horizontal: Policy, vertical: Policy) -> Self {
         Self {
             width,
@@ -63,211 +56,207 @@ impl SpacerItem {
         }
     }
 
-    /// `QSpacerItem::sizeHint`: the given size, whatever the policy.
+    /// Returns the preferred size of the spacer.
     pub fn size_hint(&self) -> Size {
         Size::new(self.width, self.height)
     }
 
-    /// `QSpacerItem::minimumSize`: 0 where the policy may shrink.
+    /// Returns the minimum size, collapsing an axis to `0` if its policy allows shrinking.
     pub fn minimum_size(&self) -> Size {
-        let min = |len: i32, p: Policy| if p.can_shrink() { 0 } else { len };
         Size::new(
-            min(self.width, self.horizontal),
-            min(self.height, self.vertical),
+            if self.horizontal.can_shrink() {
+                0
+            } else {
+                self.width
+            },
+            if self.vertical.can_shrink() {
+                0
+            } else {
+                self.height
+            },
         )
     }
 
-    /// `QSpacerItem::maximumSize`: unbounded where the policy may grow.
+    /// Returns the maximum size, expanding an axis to [`LAYOUT_SIZE_MAX`] if its policy allows growing.
     pub fn maximum_size(&self) -> Size {
-        let max = |len: i32, p: Policy| if p.can_grow() { LAYOUT_SIZE_MAX } else { len };
         Size::new(
-            max(self.width, self.horizontal),
-            max(self.height, self.vertical),
+            if self.horizontal.can_grow() {
+                LAYOUT_SIZE_MAX
+            } else {
+                self.width
+            },
+            if self.vertical.can_grow() {
+                LAYOUT_SIZE_MAX
+            } else {
+                self.height
+            },
         )
     }
 
-    /// `QSpacerItem::expandingDirections`: the policies carrying `ExpandFlag`
-    /// (`Ignored` has none).
+    /// Returns whether each axis requests expansion beyond its size hint.
     pub fn expanding_directions(&self) -> (bool, bool) {
         let exp = |p: Policy| matches!(p, Policy::Expanding | Policy::MinimumExpanding);
         (exp(self.horizontal), exp(self.vertical))
     }
 }
 
+/// Entry managed by a [`BoxLayout`].
 pub struct LayoutItem {
     pub widget: WidgetRef,
     pub stretch: u32,
-    /// `QLayoutItem::alignment`.
     pub alignment: Alignment,
-    /// A a spacer layout item: it has no content of its own, so it takes no spacing. `widget` is then a
-    /// placeholder that only records the spacer's rectangle.
     pub spacer: Option<SpacerItem>,
-    /// The item holds a child layout (`QLayout` as a `QLayoutItem`) rather than a widget: its
-    /// limits come from that layout, not from a widget's own size policy.
     pub nested: bool,
 }
 
+fn box_item_hfw(item: &LayoutItem, width: i32) -> i32 {
+    if let Some(spacer) = &item.spacer {
+        return spacer.size_hint().height;
+    }
+    let w = item.widget.borrow();
+    if item_has_height_for_width(&**w) {
+        item_height_for_width(&**w, width)
+    } else {
+        item_size_hint(&**w).height
+    }
+}
+
+fn set_nested_layout_geometry(holder: &WidgetRef) {
+    let w = holder.borrow();
+    let rect = w.geometry();
+    if let Some(mut child) = w.layout_ref_mut() {
+        child.set_geometry(Rect::new(0, 0, rect.width, rect.height));
+    }
+}
+
+fn entry_is_empty(widget: &WidgetRef, nested: bool) -> bool {
+    if nested {
+        widget
+            .borrow_mut()
+            .layout_ref_mut()
+            .is_none_or(|inner| inner.is_empty())
+    } else {
+        item_is_empty(&**widget.borrow())
+    }
+}
+
+fn items_busy<'a>(mut widgets: impl Iterator<Item = &'a WidgetRef>) -> bool {
+    widgets.any(|w| w.try_borrow().is_err())
+}
+
+/// Common interface for layout managers that position child widgets and nested layouts.
 pub trait Layout: 'static {
     fn geometry(&self) -> Rect;
-
     fn set_geometry(&mut self, rect: Rect);
-
     fn add_widget(&mut self, widget: WidgetRef);
-
-    /// the layout: sets the alignment of the item that holds
-    /// `widget` (a direct child item only) and re-lays the layout out. Returns false when the
-    /// layout has no such item.
     fn set_alignment(&mut self, widget: &WidgetRef, alignment: Alignment) -> bool;
 
     fn widgets(&self) -> Vec<WidgetRef> {
         Vec::new()
     }
 
-    /// The concrete layout, to reach what only it has (box layout,...) once it
-    /// sits behind `Box<dyn Layout>`; see [`dyn Widget::with_layout_as`](crate::widget::Widget).
     fn as_any(&self) -> &dyn std::any::Any;
-
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 
-    /// the layout: the number of items (widgets, spacers and child layouts).
     fn count(&self) -> usize {
         self.widgets().len()
     }
 
-    /// the layout: the widget of item `index`. A spacer or child layout item gives its
-    /// placeholder widget; `None` past the end.
     fn item_at(&self, index: usize) -> Option<WidgetRef> {
         self.widgets().into_iter().nth(index)
     }
 
-    /// the layout: removes item `index` from the layout and returns its widget (the
-    /// widget is neither hidden nor destroyed). `None` past the end, or when the layout cannot
-    /// remove items.
     fn take_at(&mut self, _index: usize) -> Option<WidgetRef> {
         None
     }
 
     fn set_margins(&mut self, margins: Margins);
-
     fn margins(&self) -> Margins;
-
-    /// The margin an owner gives a layout with no explicit margin (default owner layout margin lookup,
-    /// ): 11 for a window, 9 for a child widget, 0 for a nested layout. Ignored
-    /// once `set_margins` has set an explicit margin. Layouts without margins ignore it.
     fn set_default_margin(&mut self, _margin: i32) {}
-    /// Marks this layout as nested in another layout: it has no owner widget, so its margin is 0
-    /// (default owner layout margin lookup) and later owner defaults are ignored.
-    /// An explicit margin still wins.
     fn set_nested(&mut self) {}
-
-    /// `!layout internals`: `set_nested` ran, so this layout is an item of another layout
-    /// and its holder is not an owner its size constraint applies to.
     fn is_nested(&self) -> bool;
-
     fn set_spacing(&mut self, spacing: i32);
-
     fn spacing(&self) -> i32;
 
-    /// the layout (the `QLayoutItem` alignment of a layout): NONE unless the layout
-    /// keeps one.
     fn alignment(&self) -> Alignment {
         Alignment::NONE
     }
 
-    /// Stores the layout's own alignment and invalidates it (the layout,
-    /// ). Layouts without an alignment ignore it.
     fn set_layout_alignment(&mut self, _alignment: Alignment) {}
-
-    /// The value layout default spacing gives a layout whose own spacing is unset:
-    /// the style's layout spacing for a widget parent, the parent layout's `spacing()` for a nested
-    /// layout, -1 when parentless. Layouts without spacing ignore it.
     fn set_smart_spacing(&mut self, _spacing: i32) {}
 
     fn size_hint(&self) -> Size;
-
-    /// The smallest size the layout can be squeezed to (the layout).
     fn minimum_size(&self) -> Size;
 
-    /// the layout: unbounded unless the layout overrides it.
     fn maximum_size(&self) -> Size {
         Size::new(LAYOUT_SIZE_MAX, LAYOUT_SIZE_MAX)
     }
 
-    /// The directions the layout wants to grow in, as (horizontal, vertical)
-    /// (the layout).
     fn expanding_directions(&self) -> (bool, bool);
 
-    /// Whether the layout's height depends on its width (the layout).
     fn has_height_for_width(&self) -> bool {
         false
     }
 
-    /// the layout: every item is empty. Only box and grid layouts hold
-    /// items here; other layouts report `false`.
     fn is_empty(&self) -> bool {
         false
     }
 
-    /// The height the layout wants at `width` (the layout). `-1` when it has no
-    /// height-for-width (the default returns -1).
     fn height_for_width(&self, _width: i32) -> i32 {
         -1
     }
-    /// The minimum height the layout needs for the given width (the layout,
-    /// ). The default implementation returns `height_for_width(width)`.
+
     fn minimum_height_for_width(&self, width: i32) -> i32 {
         self.height_for_width(width)
     }
 
-    /// Marks this layout as dirty/invalid, requiring recalculation on next activation.
     fn invalidate(&mut self);
 
-    /// Checks if this layout is currently dirty.
     fn is_dirty(&self) -> bool {
         true
     }
 
-    /// Recalculates and positions child items if the layout is dirty.
     fn activate(&mut self);
 
-    /// Convenience and compatibility method: invalidates and activates this layout.
     fn update_layout(&mut self) {
         self.invalidate();
         self.activate();
     }
 
-    /// the layout.
     fn size_constraint(&self) -> SizeConstraint;
-
-    /// the layout: both axes; a change invalidates the
-    /// layout. It takes effect when the owner activates this layout as its top-level layout.
     fn set_size_constraint(&mut self, constraint: SizeConstraint);
 }
 
-/// Linear box layout arranging items horizontally or vertically (`BoxLayout`).
+#[derive(Clone)]
+struct BoxGeom {
+    chain: Vec<TrackConstraint>,
+    limits: Vec<ItemLimits>,
+    min: Size,
+    max: Size,
+    hint: Size,
+    expanding: (bool, bool),
+    has_hfw: bool,
+}
+
+/// Linear layout arranging widgets and spacers horizontally or vertically.
 pub struct BoxLayout {
     direction: Direction,
     geometry: Rect,
     margins: Margins,
-    /// True once `set_margins` ran; an owner's default margin no longer applies.
     margins_explicit: bool,
-    /// box layout internals: the explicit spacing, -1 when unset.
     spacing: i32,
-    /// The layout default spacing value used while the explicit spacing is unset.
     smart_spacing: i32,
-    /// `QLayoutItem::align` of this layout (the layout).
     alignment: Alignment,
     items: Vec<LayoutItem>,
     metric_dirty: Cell<bool>,
     needs_activation: Cell<bool>,
-    geom_cache: RefCell<Option<BoxGeom>>,
-    /// `layout internals` / `verticalConstraint` (both axes alike).
     size_constraint: SizeConstraint,
-    /// An item of another layout (`set_nested`).
     nested: bool,
+    geom_cache: RefCell<Option<BoxGeom>>,
 }
 
 impl BoxLayout {
+    /// Creates a new box layout with the specified flow direction.
     pub fn new(direction: Direction) -> Self {
         Self {
             direction,
@@ -280,40 +269,70 @@ impl BoxLayout {
             items: Vec::new(),
             metric_dirty: Cell::new(true),
             needs_activation: Cell::new(true),
-            geom_cache: RefCell::new(None),
             size_constraint: SizeConstraint::SetDefaultConstraint,
             nested: false,
+            geom_cache: RefCell::new(None),
         }
     }
 
+    /// Creates a left-to-right horizontal box layout.
     pub fn horizontal() -> Self {
         Self::new(Direction::LeftToRight)
     }
 
+    /// Creates a top-to-bottom vertical box layout.
     pub fn vertical() -> Self {
         Self::new(Direction::TopToBottom)
     }
 
+    /// Returns the layout flow direction.
     pub fn direction(&self) -> Direction {
         self.direction
     }
 
+    /// Changes the layout flow direction and triggers a relayout.
     pub fn set_direction(&mut self, direction: Direction) {
-        self.direction = direction;
-        self.update_layout();
+        if self.direction != direction {
+            self.direction = direction;
+            self.update_layout();
+        }
     }
 
+    /// Returns the number of items (widgets, nested layouts, and spacers) in this layout.
     pub fn count(&self) -> usize {
         self.items.len()
     }
 
-    /// box layout internals: an index past the end appends.
+    fn spacing_value(&self) -> i32 {
+        if self.spacing >= 0 {
+            self.spacing
+        } else {
+            self.smart_spacing
+        }
+    }
+
+    fn gap(&self) -> i32 {
+        self.spacing_value().max(0)
+    }
+
+    fn propagate_smart_spacing(&mut self) {
+        let sv = self.spacing_value();
+        for item in &self.items {
+            if item.nested
+                && let Some(mut child) = item.widget.borrow_mut().layout_ref_mut()
+            {
+                child.set_smart_spacing(sv);
+            }
+        }
+    }
+
     fn insert_item(&mut self, index: usize, item: LayoutItem) {
         let clamped = index.min(self.items.len());
         self.items.insert(clamped, item);
         self.update_layout();
     }
 
+    /// Inserts a widget at `index` with the given stretch factor.
     pub fn insert_widget(&mut self, index: usize, widget: WidgetRef, stretch: u32) {
         self.insert_item(
             index,
@@ -327,10 +346,10 @@ impl BoxLayout {
         );
     }
 
-    /// box layout.
+    /// Appends a widget with the given stretch factor and alignment.
     pub fn add_widget_aligned(&mut self, widget: WidgetRef, stretch: u32, alignment: Alignment) {
         self.insert_item(
-            usize::MAX,
+            self.items.len(),
             LayoutItem {
                 widget,
                 stretch,
@@ -341,6 +360,7 @@ impl BoxLayout {
         );
     }
 
+    /// Removes and returns the item at `index`, if it exists.
     pub fn remove_widget(&mut self, index: usize) -> Option<WidgetRef> {
         if index < self.items.len() {
             let item = self.items.remove(index);
@@ -351,37 +371,29 @@ impl BoxLayout {
         }
     }
 
-    /// box layout: an empty, expanding spacer that takes no spacing.
+    /// Appends a stretchable spacer with the given stretch factor.
     pub fn add_stretch(&mut self, stretch: u32) {
-        self.insert_stretch(usize::MAX, stretch);
+        self.insert_stretch(self.items.len(), stretch);
     }
 
-    /// box layout: alignment NONE.
+    /// Appends a widget with the given stretch factor.
     pub fn add_widget_with_stretch(&mut self, widget: WidgetRef, stretch: u32) {
-        self.add_widget_aligned(widget, stretch, Alignment::NONE);
+        self.insert_widget(self.items.len(), widget, stretch);
     }
 
-    /// box layout: the child layout is one item of this layout,
-    /// sized by the child's own `maximumSize`/`minimumSize`/`sizeHint`. The holder widget only
-    /// carries the child; it has no geometry or size policy of its own. Returns the holder item,
-    /// which `Layout::set_alignment` takes to align the child layout.
+    /// Wraps `layout` in a nested holder widget, appends it, and returns the holder reference.
     pub fn add_layout(&mut self, layout: Box<dyn Layout>, stretch: u32) -> WidgetRef {
         let mut holder = EmptyWidget::with_geometry(Rect::new(0, 0, 0, 0));
         holder.set_layout(layout);
-        // layout default spacing of a nested layout is its parent layout's `spacing`.
-        let spacing = self.spacing_value();
         if let Some(mut child) = holder.layout_ref_mut() {
-            // A nested layout has no owner widget: its margin is 0, not the owner default
-            // (default owner layout margin lookup).
-            // Owner defaults no longer reach a nested layout (`set_nested`).
             child.set_nested();
-            child.set_smart_spacing(spacing);
+            child.set_smart_spacing(self.spacing_value());
         }
-        let widget: WidgetRef = std::rc::Rc::new(std::cell::RefCell::new(Box::new(holder)));
+        let widget: WidgetRef = Rc::new(RefCell::new(Box::new(holder)));
         self.insert_item(
-            usize::MAX,
+            self.items.len(),
             LayoutItem {
-                widget: widget.clone(),
+                widget: Rc::clone(&widget),
                 stretch,
                 alignment: Alignment::NONE,
                 spacer: None,
@@ -391,97 +403,53 @@ impl BoxLayout {
         widget
     }
 
-    /// box layout: the explicit spacing, or the smart spacing
-    /// while the explicit one is unset (-1).
-    fn spacing_value(&self) -> i32 {
-        if self.spacing >= 0 {
-            self.spacing
-        } else {
-            self.smart_spacing
-        }
-    }
-
-    /// The gap `setupGeom` puts between two non-empty items: the spacing,
-    /// or none where no spacing is known (a parentless layout).
-    fn gap(&self) -> i32 {
-        self.spacing_value().max(0)
-    }
-
-    /// Hands this layout's spacing to every nested child layout (layout default spacing).
-    fn propagate_smart_spacing(&self) {
-        let spacing = self.spacing_value();
-        for item in self.items.iter().filter(|item| item.nested) {
-            let holder = item.widget.borrow();
-            let child = holder.layout_ref_mut();
-            if let Some(mut child) = child {
-                child.set_smart_spacing(spacing);
-            }
-        }
-    }
-
-    /// The rectangle the content is laid out in: box layout
-    /// places an aligned layout inside aligned layout rectangle placement of its geometry.
-    fn placed_rect(&self) -> Rect {
-        if self.alignment == Alignment::NONE {
-            return self.geometry;
-        }
-        let (hint, max, expanding, has_hfw) = {
-            self.ensure_geom();
-            let cache = self.geom_cache.borrow();
-            let geom = cache.as_ref().unwrap();
-            (geom.hint, geom.max, geom.expanding, geom.has_hfw)
-        };
-        let hfw = |width: i32| self.height_for_width(width);
-        alignment_rect(
-            self.geometry,
-            self.alignment,
-            hint,
-            max,
-            expanding,
-            if has_hfw { Some(&hfw) } else { None },
-        )
-    }
-
-    /// box layout: the spacer goes in with stretch 0.
+    /// Inserts a [`SpacerItem`] at `index`.
     pub fn insert_spacer_item(&mut self, index: usize, spacer: SpacerItem) {
-        self.insert_spacer(index, spacer, 0);
+        let widget: WidgetRef = Rc::new(RefCell::new(Box::new(EmptyWidget::with_geometry(
+            Rect::new(0, 0, 0, 0),
+        ))));
+        self.insert_item(
+            index,
+            LayoutItem {
+                widget,
+                stretch: 0,
+                alignment: Alignment::NONE,
+                spacer: Some(spacer),
+                nested: false,
+            },
+        );
     }
 
-    /// box layout.
+    /// Appends a [`SpacerItem`].
     pub fn add_spacer_item(&mut self, spacer: SpacerItem) {
-        self.insert_spacer_item(usize::MAX, spacer);
+        self.insert_spacer_item(self.items.len(), spacer);
     }
 
-    /// box layout: a `Fixed` spacer of `size` along the layout, `Minimum` across
-    /// it.
+    /// Inserts a fixed-size spacing item along the main axis at `index`.
     pub fn insert_spacing(&mut self, index: usize, size: i32) {
         let spacer = if self.direction == Direction::LeftToRight {
             SpacerItem::new(size, 0, Policy::Fixed, Policy::Minimum)
         } else {
             SpacerItem::new(0, size, Policy::Minimum, Policy::Fixed)
         };
-        self.insert_spacer(index, spacer, 0);
+        self.insert_spacer_item(index, spacer);
     }
 
-    /// box layout.
+    /// Appends a fixed-size spacing item along the main axis.
     pub fn add_spacing(&mut self, size: i32) {
-        self.insert_spacing(usize::MAX, size);
+        self.insert_spacing(self.items.len(), size);
     }
 
-    /// box layout: a 0x0 spacer, `Expanding` along the layout and `Minimum`
-    /// across it, that keeps `stretch` as given.
+    /// Inserts a stretchable spacer at `index` with the given stretch factor.
     pub fn insert_stretch(&mut self, index: usize, stretch: u32) {
         let spacer = if self.direction == Direction::LeftToRight {
             SpacerItem::new(0, 0, Policy::Expanding, Policy::Minimum)
         } else {
             SpacerItem::new(0, 0, Policy::Minimum, Policy::Expanding)
         };
-        self.insert_spacer(index, spacer, stretch);
-    }
-
-    fn insert_spacer(&mut self, index: usize, spacer: SpacerItem, stretch: u32) {
-        let widget = crate::widget::EmptyWidget::with_geometry(Rect::new(0, 0, 0, 0));
-        let widget: WidgetRef = std::rc::Rc::new(std::cell::RefCell::new(Box::new(widget)));
+        let widget: WidgetRef = Rc::new(RefCell::new(Box::new(EmptyWidget::with_geometry(
+            Rect::new(0, 0, 0, 0),
+        ))));
         self.insert_item(
             index,
             LayoutItem {
@@ -494,22 +462,21 @@ impl BoxLayout {
         );
     }
 
-    /// box layout: sets the stretch of the item holding
-    /// `widget` (a direct item only); false when there is none.
+    /// Sets the stretch factor for the given non-spacer widget, returning `true` if found.
     pub fn set_stretch_factor(&mut self, widget: &WidgetRef, stretch: u32) -> bool {
-        let Some(item) = self
-            .items
-            .iter_mut()
-            .find(|item| item.spacer.is_none() && std::rc::Rc::ptr_eq(&item.widget, widget))
-        else {
-            return false;
-        };
-        item.stretch = stretch;
-        self.update_layout();
-        true
+        for item in &mut self.items {
+            if item.spacer.is_none() && Rc::ptr_eq(&item.widget, widget) {
+                if item.stretch != stretch {
+                    item.stretch = stretch;
+                    self.update_layout();
+                }
+                return true;
+            }
+        }
+        false
     }
 
-    /// box layout: out-of-range indexes are ignored.
+    /// Sets the stretch factor for the item at `index`.
     pub fn set_stretch(&mut self, index: usize, stretch: u32) {
         if let Some(item) = self.items.get_mut(index)
             && item.stretch != stretch
@@ -519,10 +486,230 @@ impl BoxLayout {
         }
     }
 
-    /// box layout: the stored factor, not the size policy's; `None` out of range
-    /// (Qt returns -1).
+    /// Returns the stretch factor for the item at `index`, if valid.
     pub fn stretch(&self, index: usize) -> Option<u32> {
         self.items.get(index).map(|item| item.stretch)
+    }
+
+    fn placed_rect(&self, geom: &BoxGeom) -> Rect {
+        if self.alignment == Alignment::NONE {
+            self.geometry
+        } else {
+            let hfw = |w: i32| self.height_for_width(w);
+            alignment_rect(
+                self.geometry,
+                self.alignment,
+                geom.hint,
+                geom.max,
+                geom.expanding,
+                if geom.has_hfw { Some(&hfw) } else { None },
+            )
+        }
+    }
+
+    fn setup_geom(&self) -> BoxGeom {
+        let horz = self.direction == Direction::LeftToRight;
+        let transpose = |s: Size| -> (i32, i32) {
+            if horz {
+                (s.width, s.height)
+            } else {
+                (s.height, s.width)
+            }
+        };
+        let transpose_exp = |e: (bool, bool)| -> (bool, bool) { if horz { e } else { (e.1, e.0) } };
+
+        let n = self.items.len();
+        let mut chain: Vec<TrackConstraint> = Vec::with_capacity(n);
+        let mut limits_vec: Vec<ItemLimits> = Vec::with_capacity(n);
+        let mut max_main: i64 = 0;
+        let mut min_main: i32 = 0;
+        let mut hint_main: i32 = 0;
+        let mut max_cross: i32 = LAYOUT_SIZE_MAX;
+        let mut min_cross: i32 = 0;
+        let mut hint_cross: i32 = 0;
+        let mut cross_exp = false;
+        let mut main_exp = false;
+        let mut has_hfw = false;
+        let mut previous_non_empty: Option<usize> = None;
+
+        for (i, item) in self.items.iter().enumerate() {
+            let (empty, is_widget, policy_stretch, item_limits, min_s, max_s, hint_s, exp_s) =
+                if let Some(spacer) = &item.spacer {
+                    let s_max = spacer.maximum_size();
+                    (
+                        true,
+                        false,
+                        0,
+                        ItemLimits {
+                            item_max: s_max,
+                            widget_min: Size::new(0, 0),
+                            widget_max: s_max,
+                            aligned_pref: Size::new(0, 0),
+                        },
+                        spacer.minimum_size(),
+                        s_max,
+                        spacer.size_hint(),
+                        spacer.expanding_directions(),
+                    )
+                } else {
+                    let empty = entry_is_empty(&item.widget, item.nested);
+                    let w = item.widget.borrow();
+                    let mut il = ItemLimits::of(&**w, item.alignment);
+                    if item.nested
+                        && let Some(inner) = w.layout_ref_mut()
+                    {
+                        il.item_max = inner.maximum_size();
+                    }
+                    if item_has_height_for_width(&**w) {
+                        has_hfw = true;
+                    }
+                    let pol = w.size_policy();
+                    let p_stretch = if horz {
+                        pol.horizontal_stretch
+                    } else {
+                        pol.vertical_stretch
+                    };
+                    let min_s = item_minimum_size(&**w);
+                    let max_s = il.item_max;
+                    let hint_s = item_size_hint(&**w);
+                    let exp_s = item_expanding(&**w, item.alignment);
+                    (
+                        empty,
+                        true,
+                        p_stretch as i32,
+                        il,
+                        min_s,
+                        max_s,
+                        hint_s,
+                        exp_s,
+                    )
+                };
+
+            let min = transpose(min_s);
+            let max = transpose(max_s);
+            let hint = transpose(hint_s);
+            let exp = transpose_exp(exp_s);
+
+            let mut spacing = 0;
+            if !empty {
+                if let Some(prev) = previous_non_empty {
+                    spacing = self.gap();
+                    chain[prev].spacing = spacing;
+                }
+                previous_non_empty = Some(i);
+            }
+
+            max_main += (spacing + max.0) as i64;
+            min_main += spacing + min.0;
+            hint_main += spacing + hint.0;
+            if !(empty && is_widget) {
+                let mut dummy = true;
+                compute_expanding_limit(
+                    &mut max_cross,
+                    &mut cross_exp,
+                    &mut dummy,
+                    max.1,
+                    exp.1,
+                    empty,
+                );
+                main_exp = main_exp || exp.0 || item.stretch > 0;
+            }
+            min_cross = min_cross.max(min.1);
+            hint_cross = hint_cross.max(hint.1);
+
+            let expansive = exp.0 || item.stretch > 0;
+            let stretch = if item.stretch > 0 {
+                item.stretch as i32
+            } else {
+                policy_stretch
+            };
+
+            let mut tc = TrackConstraint::default();
+            tc.init(stretch, min.0);
+            tc.size_hint = hint.0;
+            tc.maximum_size = max.0;
+            tc.expansive = expansive;
+            tc.empty = empty;
+            tc.spacing = 0;
+            chain.push(tc);
+            limits_vec.push(item_limits);
+        }
+
+        let m = self.margins;
+        let (extra_main, extra_cross) = if horz {
+            (m.left + m.right, m.top + m.bottom)
+        } else {
+            (m.top + m.bottom, m.left + m.right)
+        };
+
+        let apply_margins = |min: i32, max: i64, hint: i32, extra: i32| -> (i32, i32, i32) {
+            let max_bounded =
+                (max.max(min as i64) + extra as i64).min(LAYOUT_SIZE_MAX as i64) as i32;
+            let min_out = min + extra;
+            let hint_out = hint
+                .max(min)
+                .min(max.max(min as i64).min(i32::MAX as i64) as i32)
+                + extra;
+            (min_out, max_bounded, hint_out)
+        };
+
+        let (min_m, max_m, hint_m) = apply_margins(min_main, max_main, hint_main, extra_main);
+        let (min_c, max_c, hint_c) =
+            apply_margins(min_cross, max_cross as i64, hint_cross, extra_cross);
+
+        let (min, max, hint, expanding) = if horz {
+            (
+                Size::new(min_m, min_c),
+                Size::new(max_m, max_c),
+                Size::new(hint_m, hint_c),
+                (main_exp, cross_exp),
+            )
+        } else {
+            (
+                Size::new(min_c, min_m),
+                Size::new(max_c, max_m),
+                Size::new(hint_c, hint_m),
+                (cross_exp, main_exp),
+            )
+        };
+
+        BoxGeom {
+            chain,
+            limits: limits_vec,
+            min,
+            max,
+            hint,
+            expanding,
+            has_hfw,
+        }
+    }
+
+    fn ensure_geom(&self) -> Ref<'_, BoxGeom> {
+        if self.metric_dirty.get() || self.geom_cache.borrow().is_none() {
+            let geom = self.setup_geom();
+            *self.geom_cache.borrow_mut() = Some(geom);
+            self.metric_dirty.set(false);
+        }
+        Ref::map(self.geom_cache.borrow(), |opt| opt.as_ref().unwrap())
+    }
+
+    fn calc_hfw(&self, geom: &BoxGeom, width: i32) -> i32 {
+        let n = self.items.len();
+        if self.direction == Direction::LeftToRight {
+            let mut chain = geom.chain.clone();
+            solve_track_distribution(&mut chain, 0, n, 0, width, -1);
+            let mut h = 0;
+            for (item, data) in self.items.iter().zip(chain.iter()) {
+                h = h.max(box_item_hfw(item, data.size));
+            }
+            h
+        } else {
+            let mut h = 0;
+            for (item, data) in self.items.iter().zip(geom.chain.iter()) {
+                h += box_item_hfw(item, width) + data.spacing;
+            }
+            h
+        }
     }
 }
 
@@ -533,14 +720,6 @@ impl Layout for BoxLayout {
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
-    }
-
-    fn count(&self) -> usize {
-        self.items.len()
-    }
-
-    fn take_at(&mut self, index: usize) -> Option<WidgetRef> {
-        self.remove_widget(index)
     }
 
     fn geometry(&self) -> Rect {
@@ -561,29 +740,36 @@ impl Layout for BoxLayout {
     }
 
     fn set_alignment(&mut self, widget: &WidgetRef, alignment: Alignment) -> bool {
-        let Some(item) = self
-            .items
-            .iter_mut()
-            .find(|item| item.spacer.is_none() && std::rc::Rc::ptr_eq(&item.widget, widget))
-        else {
-            return false;
-        };
-        if item.nested {
-            // the layout stores the alignment on the child layout.
-            let holder = item.widget.borrow();
-            let child = holder.layout_ref_mut();
-            if let Some(mut child) = child {
-                child.set_layout_alignment(alignment);
+        for item in &mut self.items {
+            if item.spacer.is_none() && Rc::ptr_eq(&item.widget, widget) {
+                if item.nested {
+                    if let Some(mut child) = item.widget.borrow_mut().layout_ref_mut() {
+                        child.set_layout_alignment(alignment);
+                    }
+                } else {
+                    item.alignment = alignment;
+                }
+                self.update_layout();
+                return true;
             }
-        } else {
-            item.alignment = alignment;
         }
-        self.update_layout();
-        true
+        false
     }
 
     fn widgets(&self) -> Vec<WidgetRef> {
-        self.items.iter().map(|it| it.widget.clone()).collect()
+        self.items.iter().map(|i| Rc::clone(&i.widget)).collect()
+    }
+
+    fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    fn item_at(&self, index: usize) -> Option<WidgetRef> {
+        self.items.get(index).map(|i| Rc::clone(&i.widget))
+    }
+
+    fn take_at(&mut self, index: usize) -> Option<WidgetRef> {
+        self.remove_widget(index)
     }
 
     fn set_margins(&mut self, margins: Margins) {
@@ -592,14 +778,14 @@ impl Layout for BoxLayout {
         self.update_layout();
     }
 
+    fn margins(&self) -> Margins {
+        self.margins
+    }
+
     fn set_default_margin(&mut self, margin: i32) {
-        if self.margins_explicit {
-            return;
-        }
-        let margins = Margins::new(margin, margin, margin, margin);
-        if self.margins != margins {
-            self.margins = margins;
-            self.update_layout();
+        if !self.margins_explicit {
+            self.margins = Margins::new(margin, margin, margin, margin);
+            self.invalidate();
         }
     }
 
@@ -611,10 +797,6 @@ impl Layout for BoxLayout {
 
     fn is_nested(&self) -> bool {
         self.nested
-    }
-
-    fn margins(&self) -> Margins {
-        self.margins
     }
 
     fn set_spacing(&mut self, spacing: i32) {
@@ -632,30 +814,30 @@ impl Layout for BoxLayout {
     }
 
     fn set_layout_alignment(&mut self, alignment: Alignment) {
-        self.alignment = alignment;
-        self.invalidate();
+        if self.alignment != alignment {
+            self.alignment = alignment;
+            self.update_layout();
+        }
     }
 
     fn set_smart_spacing(&mut self, spacing: i32) {
-        self.smart_spacing = spacing;
-        self.propagate_smart_spacing();
-        self.update_layout();
+        if self.smart_spacing != spacing {
+            self.smart_spacing = spacing;
+            self.propagate_smart_spacing();
+            self.update_layout();
+        }
     }
 
     fn size_hint(&self) -> Size {
-        self.ensure_geom();
-        self.geom_cache.borrow().as_ref().unwrap().hint
+        self.ensure_geom().hint
     }
 
     fn minimum_size(&self) -> Size {
-        self.ensure_geom();
-        self.geom_cache.borrow().as_ref().unwrap().min
+        self.ensure_geom().min
     }
 
-    /// box layout: an aligned axis is unbounded.
     fn maximum_size(&self) -> Size {
-        self.ensure_geom();
-        let mut max = self.geom_cache.borrow().as_ref().unwrap().max;
+        let mut max = self.ensure_geom().max;
         if self.alignment.horizontal() {
             max.width = LAYOUT_SIZE_MAX;
         }
@@ -666,14 +848,11 @@ impl Layout for BoxLayout {
     }
 
     fn expanding_directions(&self) -> (bool, bool) {
-        self.ensure_geom();
-        self.geom_cache.borrow().as_ref().unwrap().expanding
+        self.ensure_geom().expanding
     }
 
-    /// box layout.
     fn has_height_for_width(&self) -> bool {
-        self.ensure_geom();
-        self.geom_cache.borrow().as_ref().unwrap().has_hfw
+        self.ensure_geom().has_hfw
     }
 
     fn is_empty(&self) -> bool {
@@ -682,17 +861,13 @@ impl Layout for BoxLayout {
             .all(|item| item.spacer.is_some() || entry_is_empty(&item.widget, item.nested))
     }
 
-    /// box layout: the width less the margins, then the
-    /// content height plus the margins.
     fn height_for_width(&self, width: i32) -> i32 {
-        self.ensure_geom();
-        let cache = self.geom_cache.borrow();
-        let geom = cache.as_ref().unwrap();
+        let geom = self.ensure_geom();
         if !geom.has_hfw {
             return -1;
         }
         let m = self.margins;
-        self.calc_hfw(geom, width - m.left - m.right) + m.top + m.bottom
+        self.calc_hfw(&geom, width - m.left - m.right) + m.top + m.bottom
     }
 
     fn invalidate(&mut self) {
@@ -702,7 +877,92 @@ impl Layout for BoxLayout {
     }
 
     fn is_dirty(&self) -> bool {
-        self.needs_activation.get()
+        self.metric_dirty.get() || self.needs_activation.get()
+    }
+
+    fn activate(&mut self) {
+        if !self.needs_activation.get() {
+            return;
+        }
+        if items_busy(self.items.iter().map(|i| &i.widget)) {
+            crate::layout_scheduler::LayoutScheduler::note_deferred();
+            return;
+        }
+        self.needs_activation.set(false);
+        if self.items.is_empty() {
+            return;
+        }
+
+        let geom = self.ensure_geom().clone();
+        let placed = self.placed_rect(&geom);
+        let m = self.margins;
+        let s = Rect::new(
+            placed.x + m.left,
+            placed.y + m.top,
+            placed.width - m.left - m.right,
+            placed.height - m.top - m.bottom,
+        );
+        let mut chain = geom.chain;
+        let horz = self.direction == Direction::LeftToRight;
+        let n = self.items.len();
+
+        if !horz && geom.has_hfw {
+            for (i, item) in self.items.iter().enumerate() {
+                if item.spacer.is_none() {
+                    let w = item.widget.borrow();
+                    if item_has_height_for_width(&**w) {
+                        let min_w = item_minimum_size(&**w).width;
+                        let eff_w = s.width.min(geom.limits[i].item_max.width).max(min_w);
+                        let h = item_height_for_width(&**w, eff_w);
+                        chain[i].size_hint = h;
+                        chain[i].minimum_size = h;
+                    }
+                }
+            }
+        }
+
+        let (pos, space) = if horz {
+            (s.x, s.width)
+        } else {
+            (s.y, s.height)
+        };
+        solve_track_distribution(&mut chain, 0, n, pos, space, -1);
+
+        let rtl = GuiApplication::is_right_to_left();
+        for (i, item) in self.items.iter().enumerate() {
+            let data = &chain[i];
+            let rect = if horz {
+                let x = if rtl {
+                    2 * s.x + s.width - data.pos - data.size
+                } else {
+                    data.pos
+                };
+                Rect::new(x, s.y, data.size, s.height)
+            } else {
+                Rect::new(s.x, data.pos, s.width, data.size)
+            };
+
+            if item.spacer.is_some() {
+                let old_size = {
+                    let w = item.widget.borrow();
+                    let g = w.geometry();
+                    w.set_geometry(rect);
+                    Size::new(g.width, g.height)
+                };
+                relayout_child_after_resize(&item.widget, old_size);
+            } else if item.nested {
+                item.widget.borrow().set_geometry(rect);
+                set_nested_layout_geometry(&item.widget);
+            } else {
+                let old_size = {
+                    let w = item.widget.borrow();
+                    let g = w.geometry();
+                    item_set_geometry_with(&**w, rect, item.alignment, geom.limits[i]);
+                    Size::new(g.width, g.height)
+                };
+                relayout_child_after_resize(&item.widget, old_size);
+            }
+        }
     }
 
     fn size_constraint(&self) -> SizeConstraint {
@@ -712,374 +972,19 @@ impl Layout for BoxLayout {
     fn set_size_constraint(&mut self, constraint: SizeConstraint) {
         if self.size_constraint != constraint {
             self.size_constraint = constraint;
-            self.invalidate();
-        }
-    }
-
-    /// box layout.
-    fn activate(&mut self) {
-        if !self.needs_activation.get() {
-            return;
-        }
-        if items_busy(self.items.iter().map(|item| &item.widget)) {
-            crate::layout_scheduler::LayoutScheduler::note_deferred();
-            return;
-        }
-        self.needs_activation.set(false);
-        if self.items.is_empty() {
-            return;
-        }
-
-        self.ensure_geom();
-        // `solve_track_distribution` writes positions into the chain, so the activation works on a copy; the
-        // cached chain stays the metric input for the next geometry pass.
-        let mut chain = self.geom_cache.borrow().as_ref().unwrap().chain.clone();
-        let horz = self.direction == Direction::LeftToRight;
-        let rtl = horz && GuiApplication::is_right_to_left();
-        let placed = self.placed_rect();
-        let s = Rect::new(
-            placed.x + self.margins.left,
-            placed.y + self.margins.top,
-            placed.width - self.margins.left - self.margins.right,
-            placed.height - self.margins.top - self.margins.bottom,
-        );
-        let (pos, space) = if horz {
-            (s.x, s.width)
-        } else {
-            (s.y, s.height)
-        };
-        let n = chain.len();
-        // : a vertical box gives each height-for-width item the height it
-        // wants at the width it gets, as both its size hint and its minimum.
-        if !horz && self.geom_cache.borrow().as_ref().unwrap().has_hfw {
-            for (i, item) in self.items.iter().enumerate() {
-                if item.spacer.is_some() {
-                    continue;
-                }
-                let w = item.widget.borrow();
-                if !item_has_height_for_width(&**w) {
-                    continue;
-                }
-                let min_w = item_minimum_size(&**w).width;
-                let limits = self.geom_cache.borrow().as_ref().unwrap().limits[i];
-                let width = s.width.min(limits.item_max.width).max(min_w);
-                let height = item_height_for_width(&**w, width);
-                chain[i].size_hint = height;
-                chain[i].minimum_size = height;
-            }
-        }
-        solve_track_distribution(&mut chain, 0, n, pos, space, -1);
-
-        for (i, (item, data)) in self.items.iter().zip(&chain).enumerate() {
-            let rect = if horz {
-                // box layout mirrors a horizontal box under RTL.
-                let pos = if rtl {
-                    2 * s.x + s.width - data.pos - data.size
-                } else {
-                    data.pos
-                };
-                Rect::new(pos, s.y, data.size, s.height)
-            } else {
-                Rect::new(s.x, data.pos, s.width, data.size)
-            };
-            let old_size = {
-                let w = item.widget.borrow();
-                let g = w.geometry();
-                Size::new(g.width, g.height)
-            };
-            if item.spacer.is_some() {
-                // A a spacer layout item just remembers its rectangle.
-                item.widget.borrow().set_geometry(rect);
-                relayout_child_after_resize(&item.widget, old_size);
-            } else if item.nested {
-                // box layout hands a nested layout its whole slot and clamps nothing;
-                // the child applies its own alignment.
-                item.widget.borrow().set_geometry(rect);
-                set_nested_layout_geometry(&item.widget);
-            } else {
-                let limits = self.geom_cache.borrow().as_ref().unwrap().limits[i];
-                item_set_geometry_with(&**item.widget.borrow(), rect, item.alignment, limits);
-                relayout_child_after_resize(&item.widget, old_size);
-            }
+            self.update_layout();
         }
     }
 }
 
-/// What box layout internals computes.
-#[derive(Clone)]
-struct BoxGeom {
-    chain: Vec<TrackConstraint>,
-    /// Per item, what `item_set_geometry` bounds the item by (unused for spacers).
-    limits: Vec<ItemLimits>,
-    min: Size,
-    max: Size,
-    hint: Size,
-    expanding: (bool, bool),
-    /// Some item has height-for-width (box layout internals).
-    has_hfw: bool,
-}
-
-/// `QBoxLayoutItem::hfw`: the item's height at `width` when it has
-/// height-for-width, else its size-hint height.
-fn box_item_hfw(item: &LayoutItem, width: i32) -> i32 {
-    match item.spacer {
-        Some(spacer) => spacer.size_hint().height,
-        None => {
-            let w = item.widget.borrow();
-            if item_has_height_for_width(&**w) {
-                item_height_for_width(&**w, width)
-            } else {
-                item_size_hint(&**w).height
-            }
-        }
-    }
-}
-
-/// Gives a nested layout the rectangle its holder was placed at. The nested items are children of
-/// the holder, so the child layout works in holder coordinates: the holder's size at origin (0,0),
-/// the same rectangle `Widget::update_layout` gives it.
-fn set_nested_layout_geometry(holder: &WidgetRef) {
-    let w = holder.borrow();
-    let rect = w.geometry();
-    let child = w.layout_ref_mut();
-    if let Some(mut child) = child {
-        child.set_geometry(Rect::new(0, 0, rect.width, rect.height));
-    }
-}
-
-/// `QLayoutItem::isEmpty` for a box or grid entry: a nested layout is empty when every item in it
-/// is; a widget when hidden.
-fn entry_is_empty(widget: &WidgetRef, nested: bool) -> bool {
-    if nested {
-        widget
-            .borrow()
-            .layout_ref_mut()
-            .is_none_or(|inner| inner.is_empty())
-    } else {
-        item_is_empty(&**widget.borrow())
-    }
-}
-
-impl BoxLayout {
-    fn ensure_geom(&self) {
-        if !self.metric_dirty.get() && self.geom_cache.borrow().is_some() {
-            return;
-        }
-        let geom = self.setup_geom();
-        *self.geom_cache.borrow_mut() = Some(geom);
-        self.metric_dirty.set(false);
-    }
-
-    /// box layout internals: the content height at `width`, margins
-    /// excluded. A horizontal box lays its items out at `width` and takes the tallest; a vertical
-    /// box stacks them with their spacing.
-    fn calc_hfw(&self, geom: &BoxGeom, width: i32) -> i32 {
-        if self.direction == Direction::LeftToRight {
-            let mut chain = geom.chain.clone();
-            let n = chain.len();
-            solve_track_distribution(&mut chain, 0, n, 0, width, -1);
-            self.items
-                .iter()
-                .zip(&chain)
-                .map(|(item, data)| box_item_hfw(item, data.size))
-                .fold(0, i32::max)
-        } else {
-            self.items
-                .iter()
-                .zip(&geom.chain)
-                .map(|(item, data)| box_item_hfw(item, width) + data.spacing)
-                .sum()
-        }
-    }
-
-    /// box layout internals: the chain handed to `solve_track_distribution` and the layout's sizes.
-    fn setup_geom(&self) -> BoxGeom {
-        let horz = self.direction == Direction::LeftToRight;
-        // Along the layout the maximum sizes add up; across it they are folded by `compute_expanding_limit`.
-        let mut max_main: i64 = 0;
-        let mut max_cross: i32 = LAYOUT_SIZE_MAX;
-        let (mut min_main, mut hint_main) = (0i32, 0i32);
-        let (mut min_cross, mut hint_cross) = (0i32, 0i32);
-        let (mut main_exp, mut cross_exp) = (false, false);
-
-        let mut chain = vec![TrackConstraint::default(); self.items.len()];
-        let mut limits = Vec::with_capacity(self.items.len());
-        let mut previous_non_empty: Option<usize> = None;
-        let mut has_hfw = false;
-
-        for (i, item) in self.items.iter().enumerate() {
-            // Everything below is (main axis, cross axis).
-            let (max, min, hint, exp, empty, is_widget, policy_stretch, item_limits) =
-                if let Some(spacer) = item.spacer {
-                    // Everything a a spacer layout item reports, transposed for a vertical layout.
-                    let swap = |s: Size| {
-                        if horz {
-                            (s.width, s.height)
-                        } else {
-                            (s.height, s.width)
-                        }
-                    };
-                    let exp = spacer.expanding_directions();
-                    (
-                        swap(spacer.maximum_size()),
-                        swap(spacer.minimum_size()),
-                        swap(spacer.size_hint()),
-                        if horz { exp } else { (exp.1, exp.0) },
-                        true,
-                        false,
-                        0,
-                        ItemLimits {
-                            item_max: spacer.maximum_size(),
-                            widget_min: Size::new(0, 0),
-                            widget_max: spacer.maximum_size(),
-                            aligned_pref: Size::new(0, 0),
-                        },
-                    )
-                } else {
-                    let w = item.widget.borrow();
-                    let policy = w.size_policy();
-                    let swap = |s: Size| {
-                        if horz {
-                            (s.width, s.height)
-                        } else {
-                            (s.height, s.width)
-                        }
-                    };
-                    let exp = item_expanding(&**w, item.alignment);
-                    let mut item_limits = ItemLimits::of(&**w, item.alignment);
-                    if item.nested {
-                        // `QLayoutItem::maximumSize` of a `QLayout` is that layout's own maximumSize.
-                        if let Some(inner) = w.layout_ref_mut() {
-                            item_limits.item_max = inner.maximum_size();
-                        }
-                    }
-                    (
-                        swap(item_limits.item_max),
-                        swap(item_minimum_size(&**w)),
-                        swap(item_size_hint(&**w)),
-                        if horz { exp } else { (exp.1, exp.0) },
-                        entry_is_empty(&item.widget, item.nested),
-                        true,
-                        (if horz {
-                            policy.horizontal_stretch
-                        } else {
-                            policy.vertical_stretch
-                        }) as i32,
-                        item_limits,
-                    )
-                };
-
-            let mut spacing = 0;
-            if !empty {
-                spacing = if previous_non_empty.is_some() {
-                    self.gap()
-                } else {
-                    0
-                };
-                if let Some(previous) = previous_non_empty {
-                    chain[previous].spacing = spacing;
-                }
-                previous_non_empty = Some(i);
-            }
-
-            let expand = exp.0 || item.stretch > 0;
-            main_exp = main_exp || expand;
-            max_main += (spacing + max.0) as i64;
-            min_main += spacing + min.0;
-            hint_main += spacing + hint.0;
-            if !(empty && is_widget) {
-                // hidden widgets are ignored
-                let mut dummy = true;
-                compute_expanding_limit(
-                    &mut max_cross,
-                    &mut cross_exp,
-                    &mut dummy,
-                    max.1,
-                    exp.1,
-                    empty,
-                );
-            }
-            min_cross = min_cross.max(min.1);
-            hint_cross = hint_cross.max(hint.1);
-
-            chain[i].size_hint = hint.0;
-            chain[i].maximum_size = max.0;
-            chain[i].minimum_size = min.0;
-            chain[i].expansive = expand;
-            chain[i].stretch = if item.stretch > 0 {
-                item.stretch as i32
-            } else {
-                policy_stretch
-            };
-            chain[i].empty = empty;
-            limits.push(item_limits);
-            chain[i].spacing = 0; // may be set non-zero by a later non-empty item
-            if item.spacer.is_none() {
-                has_hfw = has_hfw || item_has_height_for_width(&**item.widget.borrow());
-            }
-        }
-
-        let extra = Size::new(
-            self.margins.left + self.margins.right,
-            self.margins.top + self.margins.bottom,
-        );
-        let (min_w, min_h) = if horz {
-            (min_main, min_cross)
-        } else {
-            (min_cross, min_main)
-        };
-        let (hint_w, hint_h) = if horz {
-            (hint_main, hint_cross)
-        } else {
-            (hint_cross, hint_main)
-        };
-        let (max_w, max_h) = if horz {
-            (max_main, max_cross as i64)
-        } else {
-            (max_cross as i64, max_main)
-        };
-        // `maxSize = QSize(maxw, maxh).expandedTo(minSize)`; `sizeHint` is bounded by both.
-        let bounded = |hint: i32, min: i32, max: i64| {
-            hint.max(min)
-                .min(max.max(min as i64).min(i32::MAX as i64) as i32)
-        };
-        // `maxSize = QSize(maxw, maxh).expandedTo(minSize)`, then the margins, bounded to
-        // `LAYOUT_SIZE_MAX` (612-621).
-        let max_bounded = |max: i64, min: i32, extra: i32| {
-            (max.max(min as i64) + extra as i64).min(LAYOUT_SIZE_MAX as i64) as i32
-        };
-        BoxGeom {
-            chain,
-            limits,
-            max: Size::new(
-                max_bounded(max_w, min_w, extra.width),
-                max_bounded(max_h, min_h, extra.height),
-            ),
-            min: Size::new(min_w + extra.width, min_h + extra.height),
-            hint: Size::new(
-                bounded(hint_w, min_w, max_w) + extra.width,
-                bounded(hint_h, min_h, max_h) + extra.height,
-            ),
-            expanding: if horz {
-                (main_exp, cross_exp)
-            } else {
-                (cross_exp, main_exp)
-            },
-            has_hfw,
-        }
-    }
-}
-
-/// Item inside a GridLayout spanning a grid area (`GridLayout`).
+/// Entry placed in a [`GridLayout`] cell or span of cells.
 pub struct GridItem {
     pub widget: WidgetRef,
     pub row: usize,
     pub column: usize,
     pub row_span: usize,
     pub col_span: usize,
-    /// `QLayoutItem::alignment`.
     pub alignment: Alignment,
-    /// The item is a nested layout (grid layout): `widget` holds the child layout.
     pub nested: bool,
 }
 
@@ -1092,14 +997,10 @@ struct GridGeom {
     min: Size,
     expanding: (bool, bool),
     max: Size,
-    /// Some item has height-for-width (grid layout internals).
     has_hfw: bool,
 }
 
-/// Grid layout laying out widgets in a 2D grid of rows and columns (`GridLayout`).
-///
-/// `GridLayout` has no `addStretch`: the box-only API is not reachable from a grid, so a
-/// stretch request cannot silently append a row ( takes no stretch).
+/// Grid layout arranging widgets in a 2D grid of rows and columns.
 ///
 /// ```compile_fail
 /// use ferrokit_widgets::{GridLayout, Layout};
@@ -1109,15 +1010,10 @@ struct GridGeom {
 pub struct GridLayout {
     geometry: Rect,
     margins: Margins,
-    /// True once `set_margins` ran; an owner's default margin no longer applies.
     margins_explicit: bool,
-    /// grid layout internals: the explicit spacing, -1 while unset.
     h_spacing: i32,
-    /// grid layout internals: the explicit spacing, -1 while unset.
     v_spacing: i32,
-    /// Smart spacing from the parent layout or widget (layout default spacing).
     smart_spacing: i32,
-    /// the layout: set on this layout by its parent (`QLayoutItem::alignment`).
     alignment: Alignment,
     items: Vec<GridItem>,
     row_stretches: Vec<u32>,
@@ -1126,13 +1022,13 @@ pub struct GridLayout {
     row_min_heights: Vec<i32>,
     metric_dirty: Cell<bool>,
     needs_activation: Cell<bool>,
-    geom_cache: RefCell<Option<GridGeom>>,
-    /// `layout internals` / `verticalConstraint` (both axes alike).
     size_constraint: SizeConstraint,
-    /// An item of another layout (`set_nested`).
     nested: bool,
+    geom_cache: RefCell<Option<GridGeom>>,
 }
+
 impl GridLayout {
+    /// Creates an empty grid layout.
     pub fn new() -> Self {
         Self {
             geometry: Rect::new(0, 0, 0, 0),
@@ -1149,15 +1045,18 @@ impl GridLayout {
             row_min_heights: Vec::new(),
             metric_dirty: Cell::new(true),
             needs_activation: Cell::new(true),
-            geom_cache: RefCell::new(None),
             size_constraint: SizeConstraint::SetDefaultConstraint,
             nested: false,
+            geom_cache: RefCell::new(None),
         }
     }
+
+    /// Adds a widget at `(row, column)` spanning one cell.
     pub fn add_widget(&mut self, widget: WidgetRef, row: usize, column: usize) {
-        self.add_widget_with_span(widget, row, column, 1, 1);
+        self.add_widget_aligned(widget, row, column, 1, 1, Alignment::NONE);
     }
 
+    /// Adds a widget spanning `row_span` rows and `col_span` columns.
     pub fn add_widget_with_span(
         &mut self,
         widget: WidgetRef,
@@ -1169,29 +1068,27 @@ impl GridLayout {
         self.add_widget_aligned(widget, row, column, row_span, col_span, Alignment::NONE);
     }
 
-    /// grid layout. Rows never set read 0; Qt's
-    /// `QVector::at` would assert past the end instead.
+    /// Returns the stretch factor of `row`.
     pub fn row_stretch(&self, row: usize) -> u32 {
         self.row_stretches.get(row).copied().unwrap_or(0)
     }
 
-    /// grid layout.
+    /// Returns the stretch factor of `col`.
     pub fn column_stretch(&self, col: usize) -> u32 {
         self.col_stretches.get(col).copied().unwrap_or(0)
     }
 
-    /// grid layout.
+    /// Returns the explicit minimum height configured for `row`.
     pub fn row_minimum_height(&self, row: usize) -> i32 {
         self.row_min_heights.get(row).copied().unwrap_or(0)
     }
 
-    /// grid layout.
+    /// Returns the explicit minimum width configured for `col`.
     pub fn column_minimum_width(&self, col: usize) -> i32 {
         self.col_min_widths.get(col).copied().unwrap_or(0)
     }
 
-    /// grid layout: the explicit spacing, or the
-    /// smart spacing while none is set.
+    /// Returns the effective horizontal spacing between columns.
     pub fn horizontal_spacing(&self) -> i32 {
         if self.h_spacing >= 0 {
             self.h_spacing
@@ -1200,7 +1097,7 @@ impl GridLayout {
         }
     }
 
-    /// grid layout.
+    /// Returns the effective vertical spacing between rows.
     pub fn vertical_spacing(&self) -> i32 {
         if self.v_spacing >= 0 {
             self.v_spacing
@@ -1209,7 +1106,26 @@ impl GridLayout {
         }
     }
 
-    /// grid layout.
+    fn gap_h(&self) -> i32 {
+        self.horizontal_spacing().max(0)
+    }
+
+    fn gap_v(&self) -> i32 {
+        self.vertical_spacing().max(0)
+    }
+
+    fn propagate_smart_spacing(&mut self) {
+        let sv = self.spacing();
+        for item in &self.items {
+            if item.nested
+                && let Some(mut child) = item.widget.borrow_mut().layout_ref_mut()
+            {
+                child.set_smart_spacing(sv);
+            }
+        }
+    }
+
+    /// Adds a widget with explicit span and cell alignment.
     pub fn add_widget_aligned(
         &mut self,
         widget: WidgetRef,
@@ -1231,10 +1147,7 @@ impl GridLayout {
         self.update_layout();
     }
 
-    /// grid layout: the child
-    /// layout takes the cell span as one item. `alignment` is set on the child layout, as
-    /// grid layout does (the layout). Returns the
-    /// holder widget, which identifies the item for `set_alignment` and `remove_widget`.
+    /// Wraps `layout` in a nested holder widget, inserts it into the grid, and returns the holder.
     pub fn add_layout(
         &mut self,
         layout: Box<dyn Layout>,
@@ -1246,18 +1159,14 @@ impl GridLayout {
     ) -> WidgetRef {
         let mut holder = EmptyWidget::with_geometry(Rect::new(0, 0, 0, 0));
         holder.set_layout(layout);
-        let spacing = self.spacing();
         if let Some(mut child) = holder.layout_ref_mut() {
-            // A nested layout has no owner widget: its margin is 0, not the owner default
-            // (default owner layout margin lookup).
-            // Owner defaults no longer reach a nested layout (`set_nested`).
             child.set_nested();
-            child.set_smart_spacing(spacing);
+            child.set_smart_spacing(self.spacing());
             child.set_layout_alignment(alignment);
         }
-        let widget: WidgetRef = std::rc::Rc::new(std::cell::RefCell::new(Box::new(holder)));
+        let widget: WidgetRef = Rc::new(RefCell::new(Box::new(holder)));
         self.items.push(GridItem {
-            widget: widget.clone(),
+            widget: Rc::clone(&widget),
             row,
             column,
             row_span: row_span.max(1),
@@ -1269,140 +1178,320 @@ impl GridLayout {
         widget
     }
 
-    /// the layout: every item holding `widget` leaves the
-    /// layout. The widget itself is not destroyed. Returns whether an item was removed.
+    /// Removes the first occurrence of `widget` from the grid, returning `true` if removed.
     pub fn remove_widget(&mut self, widget: &WidgetRef) -> bool {
-        let before = self.items.len();
-        self.items
-            .retain(|item| !std::rc::Rc::ptr_eq(&item.widget, widget));
-        let removed = self.items.len() != before;
-        if removed {
+        if let Some(pos) = self
+            .items
+            .iter()
+            .position(|i| Rc::ptr_eq(&i.widget, widget))
+        {
+            self.items.remove(pos);
             self.update_layout();
+            true
+        } else {
+            false
         }
-        removed
     }
 
+    /// Sets the stretch factor of `row`.
     pub fn set_row_stretch(&mut self, row: usize, stretch: u32) {
         if row >= self.row_stretches.len() {
             self.row_stretches.resize(row + 1, 0);
         }
-        self.row_stretches[row] = stretch;
-        self.update_layout();
+        if self.row_stretches[row] != stretch {
+            self.row_stretches[row] = stretch;
+            self.update_layout();
+        }
     }
 
+    /// Sets the stretch factor of `col`.
     pub fn set_column_stretch(&mut self, col: usize, stretch: u32) {
         if col >= self.col_stretches.len() {
             self.col_stretches.resize(col + 1, 0);
         }
-        self.col_stretches[col] = stretch;
-        self.update_layout();
+        if self.col_stretches[col] != stretch {
+            self.col_stretches[col] = stretch;
+            self.update_layout();
+        }
     }
 
-    /// grid layout equivalent: the column is laid out at least this
-    /// wide even when no item in it asks for it.
+    /// Sets the minimum width of `col`.
     pub fn set_column_minimum_width(&mut self, col: usize, min_w: i32) {
         if col >= self.col_min_widths.len() {
             self.col_min_widths.resize(col + 1, 0);
         }
-        self.col_min_widths[col] = min_w;
-        self.update_layout();
+        if self.col_min_widths[col] != min_w {
+            self.col_min_widths[col] = min_w;
+            self.update_layout();
+        }
     }
 
-    /// grid layout equivalent: the row is laid out at least this tall
-    /// even when no item in it asks for it.
+    /// Sets the minimum height of `row`.
     pub fn set_row_minimum_height(&mut self, row: usize, min_h: i32) {
         if row >= self.row_min_heights.len() {
             self.row_min_heights.resize(row + 1, 0);
         }
-        self.row_min_heights[row] = min_h;
-        self.update_layout();
+        if self.row_min_heights[row] != min_h {
+            self.row_min_heights[row] = min_h;
+            self.update_layout();
+        }
     }
 
+    /// Sets the horizontal spacing between columns.
     pub fn set_horizontal_spacing(&mut self, spacing: i32) {
-        self.h_spacing = spacing;
-        self.propagate_smart_spacing();
-        self.update_layout();
+        if self.h_spacing != spacing {
+            self.h_spacing = spacing;
+            self.propagate_smart_spacing();
+            self.update_layout();
+        }
     }
 
+    /// Sets the vertical spacing between rows.
     pub fn set_vertical_spacing(&mut self, spacing: i32) {
-        self.v_spacing = spacing;
-        self.propagate_smart_spacing();
-        self.update_layout();
+        if self.v_spacing != spacing {
+            self.v_spacing = spacing;
+            self.propagate_smart_spacing();
+            self.update_layout();
+        }
     }
 
-    /// grid layout internals: rows and columns grow with the items and with any stretch
-    /// or minimum size set for them.
+    /// Returns the number of rows in the grid.
     pub fn row_count(&self) -> usize {
-        self.items
+        let item_rows = self
+            .items
             .iter()
-            .map(|it| it.row + it.row_span)
-            .chain([self.row_stretches.len(), self.row_min_heights.len()])
+            .map(|i| i.row + i.row_span)
             .max()
-            .unwrap_or(0)
+            .unwrap_or(0);
+        item_rows
+            .max(self.row_stretches.len())
+            .max(self.row_min_heights.len())
     }
 
+    /// Returns the number of columns in the grid.
     pub fn column_count(&self) -> usize {
-        self.items
+        let item_cols = self
+            .items
             .iter()
-            .map(|it| it.column + it.col_span)
-            .chain([self.col_stretches.len(), self.col_min_widths.len()])
+            .map(|i| i.column + i.col_span)
             .max()
-            .unwrap_or(0)
-    }
-    /// Gap between columns: a layout with no spacing puts none in (`setupSpacings` takes the
-    /// spacing, and a parentless grid has none, probed).
-    fn gap_h(&self) -> i32 {
-        self.horizontal_spacing().max(0)
+            .unwrap_or(0);
+        item_cols
+            .max(self.col_stretches.len())
+            .max(self.col_min_widths.len())
     }
 
-    fn gap_v(&self) -> i32 {
-        self.vertical_spacing().max(0)
-    }
+    fn setup_layout_data(
+        &self,
+    ) -> (
+        Vec<TrackConstraint>,
+        Vec<TrackConstraint>,
+        Vec<ItemLimits>,
+        bool,
+    ) {
+        let rr = self.row_count();
+        let cc = self.column_count();
 
-    /// Hands the spacing to every nested child layout (layout default spacing).
-    fn propagate_smart_spacing(&self) {
-        let spacing = self.spacing();
-        for item in self.items.iter().filter(|item| item.nested) {
-            let holder = item.widget.borrow();
-            let child = holder.layout_ref_mut();
-            if let Some(mut child) = child {
-                child.set_smart_spacing(spacing);
+        let mut rows: Vec<TrackConstraint> = (0..rr)
+            .map(|r| {
+                let stretch = self.row_stretch(r) as i32;
+                let min = self.row_minimum_height(r);
+                let mut tc = TrackConstraint::default();
+                tc.init(stretch, min);
+                tc.empty = true;
+                tc.maximum_size = if stretch != 0 { LAYOUT_SIZE_MAX } else { min };
+                tc
+            })
+            .collect();
+
+        let mut cols: Vec<TrackConstraint> = (0..cc)
+            .map(|c| {
+                let stretch = self.column_stretch(c) as i32;
+                let min = self.column_minimum_width(c);
+                let mut tc = TrackConstraint::default();
+                tc.init(stretch, min);
+                tc.empty = true;
+                tc.maximum_size = if stretch != 0 { LAYOUT_SIZE_MAX } else { min };
+                tc
+            })
+            .collect();
+
+        let mut boxes = Vec::with_capacity(self.items.len());
+        let mut has_hfw = false;
+        let mut grid: Vec<Option<usize>> = vec![None; rr * cc];
+        let mut has_multi = false;
+
+        for (i, item) in self.items.iter().enumerate() {
+            let empty = entry_is_empty(&item.widget, item.nested);
+            let w = item.widget.borrow();
+            let mut il = ItemLimits::of(&**w, item.alignment);
+            if item.nested
+                && let Some(inner) = w.layout_ref_mut()
+            {
+                il.item_max = inner.maximum_size();
+            }
+            if item_has_height_for_width(&**w) {
+                has_hfw = true;
+            }
+            let hint = item_size_hint(&**w);
+            let min = item_minimum_size(&**w);
+            let max = il.item_max;
+            let exp = item_expanding(&**w, item.alignment);
+            let pol = w.size_policy();
+            drop(w);
+            boxes.push(il);
+
+            let to_row = item.row + item.row_span - 1;
+            let to_col = item.column + item.col_span - 1;
+
+            if item.row == to_row {
+                if !empty {
+                    if self.row_stretch(item.row) == 0 {
+                        rows[item.row].stretch =
+                            rows[item.row].stretch.max(pol.vertical_stretch as i32);
+                    }
+                    rows[item.row].size_hint = rows[item.row].size_hint.max(hint.height);
+                    rows[item.row].minimum_size = rows[item.row].minimum_size.max(min.height);
+                    let row = &mut rows[item.row];
+                    compute_expanding_limit(
+                        &mut row.maximum_size,
+                        &mut row.expansive,
+                        &mut row.empty,
+                        max.height,
+                        exp.1,
+                        empty,
+                    );
+                }
+            } else {
+                has_multi = true;
+                init_empty_multi_box(&mut rows, item.row, to_row);
+            }
+
+            if item.column == to_col {
+                if !empty {
+                    if self.column_stretch(item.column) == 0 {
+                        cols[item.column].stretch =
+                            cols[item.column].stretch.max(pol.horizontal_stretch as i32);
+                    }
+                    cols[item.column].size_hint = cols[item.column].size_hint.max(hint.width);
+                    cols[item.column].minimum_size = cols[item.column].minimum_size.max(min.width);
+                    let col = &mut cols[item.column];
+                    compute_expanding_limit(
+                        &mut col.maximum_size,
+                        &mut col.expansive,
+                        &mut col.empty,
+                        max.width,
+                        exp.0,
+                        empty,
+                    );
+                }
+            } else {
+                has_multi = true;
+                init_empty_multi_box(&mut cols, item.column, to_col);
+            }
+
+            for r in item.row..=to_row {
+                for c in item.column..=to_col {
+                    grid[r * cc + c] = Some(i);
+                }
             }
         }
-    }
 
-    /// The rectangle the content is laid out in: grid layout places an aligned grid
-    /// inside aligned layout rectangle placement of its geometry.
-    fn placed_rect(&self) -> Rect {
-        if self.alignment == Alignment::NONE {
-            return self.geometry;
+        let empty_of = |idx: usize| entry_is_empty(&self.items[idx].widget, self.items[idx].nested);
+        setup_spacings(&mut cols, &grid, cc, self.gap_h(), true, &empty_of);
+        setup_spacings(&mut rows, &grid, cc, self.gap_v(), false, &empty_of);
+
+        if has_multi {
+            for item in &self.items {
+                let empty = entry_is_empty(&item.widget, item.nested);
+                if empty {
+                    continue;
+                }
+                let w = item.widget.borrow();
+                let hint = item_size_hint(&**w);
+                let min = item_minimum_size(&**w);
+                let pol = w.size_policy();
+                drop(w);
+
+                if item.row_span > 1 {
+                    let to_row = item.row + item.row_span - 1;
+                    distribute_multi_box(
+                        &mut rows,
+                        item.row,
+                        to_row,
+                        min.height,
+                        hint.height,
+                        &self.row_stretches,
+                        pol.vertical_stretch as i32,
+                    );
+                }
+                if item.col_span > 1 {
+                    let to_col = item.column + item.col_span - 1;
+                    distribute_multi_box(
+                        &mut cols,
+                        item.column,
+                        to_col,
+                        min.width,
+                        hint.width,
+                        &self.col_stretches,
+                        pol.horizontal_stretch as i32,
+                    );
+                }
+            }
         }
-        self.ensure_geom();
-        let (hint, max, expanding, has_hfw) = {
-            let cache = self.geom_cache.borrow();
-            let geom = cache.as_ref().unwrap();
-            (geom.hint, geom.max, geom.expanding, geom.has_hfw)
-        };
-        let hfw = |width: i32| self.height_for_width(width);
-        alignment_rect(
-            self.geometry,
-            self.alignment,
-            hint,
-            max,
-            expanding,
-            if has_hfw { Some(&hfw) } else { None },
-        )
+
+        for row in &mut rows {
+            row.expansive = row.expansive || row.stretch > 0;
+        }
+        for col in &mut cols {
+            col.expansive = col.expansive || col.stretch > 0;
+        }
+
+        (rows, cols, boxes, has_hfw)
     }
 
-    /// Width of the columns an item spans, once `cols` holds their positions.
+    fn ensure_geom(&self) -> Ref<'_, GridGeom> {
+        if self.metric_dirty.get() || self.geom_cache.borrow().is_none() {
+            let (rows, cols, limits, has_hfw) = self.setup_layout_data();
+            let hint_raw = find_size(&rows, &cols, |t| t.size_hint);
+            let min_raw = find_size(&rows, &cols, |t| t.minimum_size);
+            let max_raw = find_size(&rows, &cols, |t| t.maximum_size);
+            let expanding = (
+                cols.iter().any(|c| c.expansive),
+                rows.iter().any(|r| r.expansive),
+            );
+            let m = self.margins;
+            let extra_w = m.left + m.right;
+            let extra_h = m.top + m.bottom;
+
+            let min = Size::new(min_raw.width + extra_w, min_raw.height + extra_h);
+            let hint = Size::new(hint_raw.width + extra_w, hint_raw.height + extra_h);
+            let max = Size::new(
+                (max_raw.width as i64 + extra_w as i64).min(LAYOUT_SIZE_MAX as i64) as i32,
+                (max_raw.height as i64 + extra_h as i64).min(LAYOUT_SIZE_MAX as i64) as i32,
+            );
+
+            let geom = GridGeom {
+                rows,
+                cols,
+                limits,
+                hint,
+                min,
+                expanding,
+                max,
+                has_hfw,
+            };
+            *self.geom_cache.borrow_mut() = Some(geom);
+            self.metric_dirty.set(false);
+        }
+        Ref::map(self.geom_cache.borrow(), |opt| opt.as_ref().unwrap())
+    }
+
     fn cell_width(cols: &[TrackConstraint], item: &GridItem) -> i32 {
         let last = &cols[item.column + item.col_span - 1];
         last.pos + last.size - cols[item.column].pos
     }
 
-    /// grid layout internals and `recalcHFW` (816-877):
-    /// the row chain once `cols` holds the column widths. Rows start at their minimum; each item
-    /// raises the rows it covers to its height at its cell width.
     fn hfw_rows(
         &self,
         base_rows: &[TrackConstraint],
@@ -1410,85 +1499,54 @@ impl GridLayout {
     ) -> Vec<TrackConstraint> {
         let mut rows = base_rows.to_vec();
         for (i, row) in rows.iter_mut().enumerate() {
-            let min = self.row_min_heights.get(i).copied().unwrap_or(0);
-            row.size_hint = min;
-            row.minimum_size = min;
+            let min_h = self.row_min_heights.get(i).copied().unwrap_or(0);
+            row.size_hint = min_h;
+            row.minimum_size = min_h;
         }
-        for item in &self.items {
-            let (r1, r2) = (item.row, item.row + item.row_span - 1);
-            if r1 != r2 {
-                init_empty_multi_box(&mut rows, r1, r2);
-                continue;
-            }
-            let w = item.widget.borrow();
-            if entry_is_empty(&item.widget, item.nested) {
-                continue;
-            }
-            let row = &mut rows[r1];
-            if item_has_height_for_width(&**w) {
-                let h = item_height_for_width(&**w, Self::cell_width(cols, item));
-                row.size_hint = row.size_hint.max(h);
-                row.minimum_size = row.minimum_size.max(h);
-            } else {
-                row.size_hint = row.size_hint.max(item_size_hint(&**w).height);
-                row.minimum_size = row.minimum_size.max(item_minimum_size(&**w).height);
-            }
-        }
-        for item in &self.items {
-            let (r1, r2) = (item.row, item.row + item.row_span - 1);
-            let w = item.widget.borrow();
-            if r1 == r2 || entry_is_empty(&item.widget, item.nested) {
-                continue;
-            }
-            let (mut hint, mut min) = (item_size_hint(&**w).height, item_minimum_size(&**w).height);
-            if item_has_height_for_width(&**w) {
-                let h = item_height_for_width(&**w, Self::cell_width(cols, item));
-                hint = hint.max(h);
-                min = min.max(h);
-            }
-            let stretch = w.size_policy().vertical_stretch as i32;
-            distribute_multi_box(&mut rows, r1, r2, min, hint, &self.row_stretches, stretch);
-        }
-        rows
-    }
 
-    fn ensure_geom(&self) {
-        if !self.metric_dirty.get() && self.geom_cache.borrow().is_some() {
-            return;
+        let mut has_multi_row = false;
+        let mut heights = Vec::with_capacity(self.items.len());
+        for item in &self.items {
+            let empty = entry_is_empty(&item.widget, item.nested);
+            let (min_h, hint_h) = if empty {
+                (0, 0)
+            } else {
+                let w = item.widget.borrow();
+                if item_has_height_for_width(&**w) {
+                    let h = item_height_for_width(&**w, Self::cell_width(cols, item));
+                    (h, h)
+                } else {
+                    (item_minimum_size(&**w).height, item_size_hint(&**w).height)
+                }
+            };
+            heights.push((min_h, hint_h));
+            if !empty && item.row_span == 1 {
+                rows[item.row].size_hint = rows[item.row].size_hint.max(hint_h);
+                rows[item.row].minimum_size = rows[item.row].minimum_size.max(min_h);
+            } else if !empty && item.row_span > 1 {
+                has_multi_row = true;
+            }
         }
-        let (rows, cols, limits) = self.setup_layout_data();
-        let hint_raw = find_size(&rows, &cols, |d| d.size_hint);
-        let min_raw = find_size(&rows, &cols, |d| d.minimum_size);
-        let max_raw = find_size(&rows, &cols, |d| d.maximum_size);
-        let h_margin = self.margins.left + self.margins.right;
-        let v_margin = self.margins.top + self.margins.bottom;
-        let hint = Size::new(hint_raw.width + h_margin, hint_raw.height + v_margin);
-        let min = Size::new(min_raw.width + h_margin, min_raw.height + v_margin);
-        // grid layout: bounded to QLAYOUTSIZE_MAX.
-        let max = Size::new(
-            (max_raw.width + h_margin).min(LAYOUT_SIZE_MAX),
-            (max_raw.height + v_margin).min(LAYOUT_SIZE_MAX),
-        );
-        let expanding = (
-            cols.iter().any(|c| c.expansive),
-            rows.iter().any(|r| r.expansive),
-        );
-        let has_hfw = self
-            .items
-            .iter()
-            .any(|item| item_has_height_for_width(&**item.widget.borrow()));
-        let geom = GridGeom {
-            rows,
-            cols,
-            limits,
-            hint,
-            min,
-            max,
-            expanding,
-            has_hfw,
-        };
-        *self.geom_cache.borrow_mut() = Some(geom);
-        self.metric_dirty.set(false);
+
+        if has_multi_row {
+            for (i, item) in self.items.iter().enumerate() {
+                if item.row_span > 1 && !entry_is_empty(&item.widget, item.nested) {
+                    let to_row = item.row + item.row_span - 1;
+                    let (min_h, hint_h) = heights[i];
+                    distribute_multi_box(
+                        &mut rows,
+                        item.row,
+                        to_row,
+                        min_h,
+                        hint_h,
+                        &self.row_stretches,
+                        0,
+                    );
+                }
+            }
+        }
+
+        rows
     }
 }
 
@@ -1507,12 +1565,6 @@ impl Layout for GridLayout {
         self
     }
 
-    fn take_at(&mut self, index: usize) -> Option<WidgetRef> {
-        let widget = self.items.get(index)?.widget.clone();
-        GridLayout::remove_widget(self, &widget);
-        Some(widget)
-    }
-
     fn geometry(&self) -> Rect {
         self.geometry
     }
@@ -1525,50 +1577,47 @@ impl Layout for GridLayout {
         self.needs_activation.set(true);
         self.activate();
     }
+
     fn add_widget(&mut self, widget: WidgetRef) {
-        let r = self.row_count();
-        self.add_widget(widget, r, 0);
+        let row = self.row_count();
+        self.add_widget_aligned(widget, row, 0, 1, 1, Alignment::NONE);
     }
 
     fn set_alignment(&mut self, widget: &WidgetRef, alignment: Alignment) -> bool {
-        let Some(item) = self
-            .items
-            .iter_mut()
-            .find(|item| std::rc::Rc::ptr_eq(&item.widget, widget))
-        else {
-            return false;
-        };
-        if item.nested {
-            // the layout stores the alignment on the child layout.
-            let holder = item.widget.borrow();
-            let child = holder.layout_ref_mut();
-            if let Some(mut child) = child {
-                child.set_layout_alignment(alignment);
+        for item in &mut self.items {
+            if Rc::ptr_eq(&item.widget, widget) {
+                if item.nested {
+                    if let Some(mut child) = item.widget.borrow_mut().layout_ref_mut() {
+                        child.set_layout_alignment(alignment);
+                    }
+                } else {
+                    item.alignment = alignment;
+                }
+                self.update_layout();
+                return true;
             }
-        } else {
-            item.alignment = alignment;
         }
-        self.update_layout();
-        true
+        false
     }
 
     fn widgets(&self) -> Vec<WidgetRef> {
-        self.items.iter().map(|it| it.widget.clone()).collect()
+        self.items.iter().map(|i| Rc::clone(&i.widget)).collect()
     }
+
     fn set_margins(&mut self, margins: Margins) {
         self.margins = margins;
         self.margins_explicit = true;
         self.update_layout();
     }
 
+    fn margins(&self) -> Margins {
+        self.margins
+    }
+
     fn set_default_margin(&mut self, margin: i32) {
-        if self.margins_explicit {
-            return;
-        }
-        let margins = Margins::new(margin, margin, margin, margin);
-        if self.margins != margins {
-            self.margins = margins;
-            self.update_layout();
+        if !self.margins_explicit {
+            self.margins = Margins::new(margin, margin, margin, margin);
+            self.invalidate();
         }
     }
 
@@ -1582,10 +1631,6 @@ impl Layout for GridLayout {
         self.nested
     }
 
-    fn margins(&self) -> Margins {
-        self.margins
-    }
-
     fn set_spacing(&mut self, spacing: i32) {
         self.h_spacing = spacing;
         self.v_spacing = spacing;
@@ -1594,9 +1639,8 @@ impl Layout for GridLayout {
     }
 
     fn spacing(&self) -> i32 {
-        // grid layout: the common value, or -1 when the
-        // horizontal and vertical spacings differ.
-        let (h, v) = (self.horizontal_spacing(), self.vertical_spacing());
+        let h = self.horizontal_spacing();
+        let v = self.vertical_spacing();
         if h == v { h } else { -1 }
     }
 
@@ -1605,20 +1649,30 @@ impl Layout for GridLayout {
     }
 
     fn set_layout_alignment(&mut self, alignment: Alignment) {
-        self.alignment = alignment;
-        self.invalidate();
+        if self.alignment != alignment {
+            self.alignment = alignment;
+            self.update_layout();
+        }
     }
 
     fn set_smart_spacing(&mut self, spacing: i32) {
-        self.smart_spacing = spacing;
-        self.propagate_smart_spacing();
-        self.update_layout();
+        if self.smart_spacing != spacing {
+            self.smart_spacing = spacing;
+            self.propagate_smart_spacing();
+            self.update_layout();
+        }
+    }
+
+    fn size_hint(&self) -> Size {
+        self.ensure_geom().hint
+    }
+
+    fn minimum_size(&self) -> Size {
+        self.ensure_geom().min
     }
 
     fn maximum_size(&self) -> Size {
-        // grid layout: an aligned axis is unbounded.
-        self.ensure_geom();
-        let mut max = self.geom_cache.borrow().as_ref().unwrap().max;
+        let mut max = self.ensure_geom().max;
         if self.alignment.horizontal() {
             max.width = LAYOUT_SIZE_MAX;
         }
@@ -1628,9 +1682,12 @@ impl Layout for GridLayout {
         max
     }
 
+    fn expanding_directions(&self) -> (bool, bool) {
+        self.ensure_geom().expanding
+    }
+
     fn has_height_for_width(&self) -> bool {
-        self.ensure_geom();
-        self.geom_cache.borrow().as_ref().unwrap().has_hfw
+        self.ensure_geom().has_hfw
     }
 
     fn is_empty(&self) -> bool {
@@ -1640,51 +1697,31 @@ impl Layout for GridLayout {
     }
 
     fn height_for_width(&self, width: i32) -> i32 {
-        // grid layout internals.
-        self.ensure_geom();
-        let cache = self.geom_cache.borrow();
-        let geom = cache.as_ref().unwrap();
+        let geom = self.ensure_geom();
         if !geom.has_hfw {
             return -1;
         }
         let m = self.margins;
-        let inner = width - m.left - m.right;
         let mut cols = geom.cols.clone();
-        let cc = cols.len();
-        solve_track_distribution(&mut cols, 0, cc, 0, inner, -1);
+        let nc = cols.len();
+        solve_track_distribution(&mut cols, 0, nc, 0, width - m.left - m.right, -1);
         let rows = self.hfw_rows(&geom.rows, &cols);
-        find_size(&rows, &cols, |d| d.size_hint).height + m.top + m.bottom
+        let hint = find_size(&rows, &cols, |t| t.size_hint);
+        hint.height + m.top + m.bottom
     }
+
     fn minimum_height_for_width(&self, width: i32) -> i32 {
-        // grid layout internals.
-        self.ensure_geom();
-        let cache = self.geom_cache.borrow();
-        let geom = cache.as_ref().unwrap();
+        let geom = self.ensure_geom();
         if !geom.has_hfw {
             return -1;
         }
         let m = self.margins;
-        let inner = width - m.left - m.right;
         let mut cols = geom.cols.clone();
-        let cc = cols.len();
-        solve_track_distribution(&mut cols, 0, cc, 0, inner, -1);
+        let nc = cols.len();
+        solve_track_distribution(&mut cols, 0, nc, 0, width - m.left - m.right, -1);
         let rows = self.hfw_rows(&geom.rows, &cols);
-        find_size(&rows, &cols, |d| d.minimum_size).height + m.top + m.bottom
-    }
-
-    fn size_hint(&self) -> Size {
-        self.ensure_geom();
-        self.geom_cache.borrow().as_ref().unwrap().hint
-    }
-
-    fn minimum_size(&self) -> Size {
-        self.ensure_geom();
-        self.geom_cache.borrow().as_ref().unwrap().min
-    }
-
-    fn expanding_directions(&self) -> (bool, bool) {
-        self.ensure_geom();
-        self.geom_cache.borrow().as_ref().unwrap().expanding
+        let min = find_size(&rows, &cols, |t| t.minimum_size);
+        min.height + m.top + m.bottom
     }
 
     fn invalidate(&mut self) {
@@ -1694,7 +1731,72 @@ impl Layout for GridLayout {
     }
 
     fn is_dirty(&self) -> bool {
-        self.needs_activation.get()
+        self.metric_dirty.get() || self.needs_activation.get()
+    }
+
+    fn activate(&mut self) {
+        if !self.needs_activation.get() {
+            return;
+        }
+        if items_busy(self.items.iter().map(|i| &i.widget)) {
+            crate::layout_scheduler::LayoutScheduler::note_deferred();
+            return;
+        }
+        self.needs_activation.set(false);
+        if self.items.is_empty() {
+            return;
+        }
+
+        let geom = self.ensure_geom().clone();
+        let m = self.margins;
+        let s = Rect::new(
+            self.geometry.x + m.left,
+            self.geometry.y + m.top,
+            self.geometry.width - m.left - m.right,
+            self.geometry.height - m.top - m.bottom,
+        );
+
+        let mut cols = geom.cols;
+        let nc = cols.len();
+        solve_track_distribution(&mut cols, 0, nc, s.x, s.width, -1);
+
+        let mut rows = if geom.has_hfw {
+            self.hfw_rows(&geom.rows, &cols)
+        } else {
+            geom.rows
+        };
+        let nr = rows.len();
+        solve_track_distribution(&mut rows, 0, nr, s.y, s.height, -1);
+
+        let rtl = GuiApplication::is_right_to_left();
+        for (i, item) in self.items.iter().enumerate() {
+            let col_start = &cols[item.column];
+            let col_end = &cols[item.column + item.col_span - 1];
+            let row_start = &rows[item.row];
+            let row_end = &rows[item.row + item.row_span - 1];
+
+            let width = col_end.pos + col_end.size - col_start.pos;
+            let height = row_end.pos + row_end.size - row_start.pos;
+            let left = if rtl {
+                2 * s.x + s.width - col_start.pos - width
+            } else {
+                col_start.pos
+            };
+            let rect = Rect::new(left, row_start.pos, width, height);
+
+            if item.nested {
+                item.widget.borrow().set_geometry(rect);
+                set_nested_layout_geometry(&item.widget);
+            } else {
+                let old_size = {
+                    let w = item.widget.borrow();
+                    let g = w.geometry();
+                    item_set_geometry_with(&**w, rect, item.alignment, geom.limits[i]);
+                    Size::new(g.width, g.height)
+                };
+                relayout_child_after_resize(&item.widget, old_size);
+            }
+        }
     }
 
     fn size_constraint(&self) -> SizeConstraint {
@@ -1704,274 +1806,19 @@ impl Layout for GridLayout {
     fn set_size_constraint(&mut self, constraint: SizeConstraint) {
         if self.size_constraint != constraint {
             self.size_constraint = constraint;
-            self.invalidate();
-        }
-    }
-
-    /// grid layout internals.
-    fn activate(&mut self) {
-        if !self.needs_activation.get() {
-            return;
-        }
-        if items_busy(self.items.iter().map(|item| &item.widget)) {
-            crate::layout_scheduler::LayoutScheduler::note_deferred();
-            return;
-        }
-        self.needs_activation.set(false);
-        self.ensure_geom();
-        let placed = self.placed_rect();
-        // `solve_track_distribution` writes positions into the chains, so the activation works on copies.
-        let (base_rows, mut cols, has_hfw) = {
-            let borrow = self.geom_cache.borrow();
-            let g = borrow.as_ref().unwrap();
-            (g.rows.clone(), g.cols.clone(), g.has_hfw)
-        };
-        let (rr, cc) = (base_rows.len(), cols.len());
-        if rr == 0 || cc == 0 {
-            return;
-        }
-
-        let x = placed.x + self.margins.left;
-        let y = placed.y + self.margins.top;
-        let width = placed.width - self.margins.left - self.margins.right;
-        let height = placed.height - self.margins.top - self.margins.bottom;
-        solve_track_distribution(&mut cols, 0, cc, x, width, -1);
-        // grid layout internals lays the rows out from the height-for-width rows when
-        // some item has height-for-width.
-        let mut rows = if has_hfw {
-            self.hfw_rows(&base_rows, &cols)
-        } else {
-            base_rows
-        };
-        solve_track_distribution(&mut rows, 0, rr, y, height, -1);
-        let rtl = GuiApplication::is_right_to_left();
-
-        for (i, item) in self.items.iter().enumerate() {
-            let (r2, c2) = (
-                item.row + item.row_span - 1,
-                item.column + item.col_span - 1,
-            );
-            let left = cols[item.column].pos;
-            let top = rows[item.row].pos;
-            let w = cols[c2].pos + cols[c2].size - left;
-            let h = rows[r2].pos + rows[r2].size - top;
-            // grid layout internals mirrors a cell under RTL.
-            let left = if rtl { 2 * x + width - left - w } else { left };
-
-            let old_size = {
-                let widget = item.widget.borrow();
-                let g = widget.geometry();
-                Size::new(g.width, g.height)
-            };
-            let rect = Rect::new(left, top, w, h);
-            if item.nested {
-                // `QGridBox::setGeometry` hands a nested layout its whole cell;
-                // the child applies its own alignment in its `setGeometry`.
-                item.widget.borrow().set_geometry(rect);
-                set_nested_layout_geometry(&item.widget);
-            } else {
-                let limits = self.geom_cache.borrow().as_ref().unwrap().limits[i];
-                item_set_geometry_with(&**item.widget.borrow(), rect, item.alignment, limits);
-                relayout_child_after_resize(&item.widget, old_size);
-            }
+            self.update_layout();
         }
     }
 }
 
-/// Whether some item's widget is borrowed further up the call stack (a click handler that adds
-/// a row to its own layout). Such a layout cannot place its items now; it stays dirty and
-/// `LayoutScheduler::flush_deferred` runs it once the borrow ends.
-fn items_busy<'a>(mut widgets: impl Iterator<Item = &'a WidgetRef>) -> bool {
-    widgets.any(|widget| widget.try_borrow().is_err())
-}
-
-/// After a layout placed `child`: a child that owns a layout lays it out again when its own size
-/// changed or the layout is still invalid. The size is the widget's, not the cell's: an aligned or
-/// size-limited item can keep its size in a resized cell, and Qt resizes (`QEvent::Resize`) only
-/// when the widget's size changed. The child's metric cache stays: a new
-/// size moves its items but changes none of their size hints (box layout only
-/// re-runs `setupGeom` when the layout is dirty). An invalid layout has
-/// already dropped its metrics.
 pub(crate) fn relayout_child_after_resize(child: &WidgetRef, old_size: Size) {
     let w = child.borrow();
     let g = w.geometry();
-    let needs_pass = w
+    let needs = w
         .layout_ref_mut()
-        .map(|layout| old_size != Size::new(g.width, g.height) || layout.is_dirty());
+        .map(|l| old_size != Size::new(g.width, g.height) || l.is_dirty());
     drop(w);
-    if needs_pass == Some(true) {
+    if needs == Some(true) {
         crate::layout_scheduler::LayoutScheduler::request_layout(child);
-    }
-}
-
-impl GridLayout {
-    /// grid layout internals: the row and column chains of the current items.
-    fn setup_layout_data(&self) -> (Vec<TrackConstraint>, Vec<TrackConstraint>, Vec<ItemLimits>) {
-        let rr = self.row_count();
-        let cc = self.column_count();
-        let stretch_of = |v: &[u32], i: usize| v.get(i).copied().unwrap_or(0) as i32;
-        let min_of = |v: &[i32], i: usize| v.get(i).copied().unwrap_or(0);
-
-        let mut rows = vec![TrackConstraint::default(); rr];
-        let mut cols = vec![TrackConstraint::default(); cc];
-        for (i, row) in rows.iter_mut().enumerate() {
-            let (stretch, min) = (
-                stretch_of(&self.row_stretches, i),
-                min_of(&self.row_min_heights, i),
-            );
-            row.init(stretch, min);
-            row.maximum_size = if stretch != 0 { LAYOUT_SIZE_MAX } else { min };
-        }
-        for (i, col) in cols.iter_mut().enumerate() {
-            let (stretch, min) = (
-                stretch_of(&self.col_stretches, i),
-                min_of(&self.col_min_widths, i),
-            );
-            col.init(stretch, min);
-            col.maximum_size = if stretch != 0 { LAYOUT_SIZE_MAX } else { min };
-        }
-
-        struct Boxed {
-            min: Size,
-            hint: Size,
-            max: Size,
-            expanding: (bool, bool),
-            empty: bool,
-            h_stretch: i32,
-            v_stretch: i32,
-            limits: ItemLimits,
-        }
-        let boxes: Vec<Boxed> = self
-            .items
-            .iter()
-            .map(|item| {
-                let w = item.widget.borrow();
-                let policy = w.size_policy();
-                let mut limits = ItemLimits::of(&**w, item.alignment);
-                if item.nested {
-                    // `QLayoutItem::maximumSize` of a `QLayout` is that layout's own maximumSize.
-                    if let Some(inner) = w.layout_ref_mut() {
-                        limits.item_max = inner.maximum_size();
-                    }
-                }
-                Boxed {
-                    min: item_minimum_size(&**w),
-                    hint: item_size_hint(&**w),
-                    max: limits.item_max,
-                    expanding: item_expanding(&**w, item.alignment),
-                    empty: entry_is_empty(&item.widget, item.nested),
-                    h_stretch: policy.horizontal_stretch as i32,
-                    v_stretch: policy.vertical_stretch as i32,
-                    limits,
-                }
-            })
-            .collect();
-
-        // Which item covers which cell, to find the neighbours the spacing goes between.
-        let mut grid: Vec<Option<usize>> = vec![None; rr * cc];
-        let mut has_multi = false;
-        for (i, item) in self.items.iter().enumerate() {
-            let b = &boxes[i];
-            let (to_row, to_col) = (
-                item.row + item.row_span - 1,
-                item.column + item.col_span - 1,
-            );
-
-            if item.row == to_row {
-                if !b.empty {
-                    let data = &mut rows[item.row];
-                    if stretch_of(&self.row_stretches, item.row) == 0 {
-                        data.stretch = data.stretch.max(b.v_stretch);
-                    }
-                    data.size_hint = data.size_hint.max(b.hint.height);
-                    data.minimum_size = data.minimum_size.max(b.min.height);
-                    compute_expanding_limit(
-                        &mut data.maximum_size,
-                        &mut data.expansive,
-                        &mut data.empty,
-                        b.max.height,
-                        b.expanding.1,
-                        b.empty,
-                    );
-                }
-            } else {
-                init_empty_multi_box(&mut rows, item.row, to_row);
-                has_multi = true;
-            }
-
-            if item.column == to_col {
-                if !b.empty {
-                    let data = &mut cols[item.column];
-                    if stretch_of(&self.col_stretches, item.column) == 0 {
-                        data.stretch = data.stretch.max(b.h_stretch);
-                    }
-                    data.size_hint = data.size_hint.max(b.hint.width);
-                    data.minimum_size = data.minimum_size.max(b.min.width);
-                    compute_expanding_limit(
-                        &mut data.maximum_size,
-                        &mut data.expansive,
-                        &mut data.empty,
-                        b.max.width,
-                        b.expanding.0,
-                        b.empty,
-                    );
-                }
-            } else {
-                init_empty_multi_box(&mut cols, item.column, to_col);
-                has_multi = true;
-            }
-
-            for r in item.row..=to_row {
-                for c in item.column..=to_col {
-                    grid[r * cc + c] = Some(i);
-                }
-            }
-        }
-
-        let empty_of = |i: usize| boxes[i].empty;
-        setup_spacings(&mut cols, &grid, cc, self.gap_h(), true, &empty_of);
-        setup_spacings(&mut rows, &grid, cc, self.gap_v(), false, &empty_of);
-
-        // Multi-cell items go in after the single-cell ones for a better distribution.
-        if has_multi {
-            for (i, item) in self.items.iter().enumerate() {
-                let b = &boxes[i];
-                let (to_row, to_col) = (
-                    item.row + item.row_span - 1,
-                    item.column + item.col_span - 1,
-                );
-                if item.row != to_row {
-                    distribute_multi_box(
-                        &mut rows,
-                        item.row,
-                        to_row,
-                        b.min.height,
-                        b.hint.height,
-                        &self.row_stretches,
-                        b.v_stretch,
-                    );
-                }
-                if item.column != to_col {
-                    distribute_multi_box(
-                        &mut cols,
-                        item.column,
-                        to_col,
-                        b.min.width,
-                        b.hint.width,
-                        &self.col_stretches,
-                        b.h_stretch,
-                    );
-                }
-            }
-        }
-
-        for row in &mut rows {
-            row.expansive = row.expansive || row.stretch > 0;
-        }
-        for col in &mut cols {
-            col.expansive = col.expansive || col.stretch > 0;
-        }
-        let limits = boxes.iter().map(|b| b.limits).collect();
-        (rows, cols, limits)
     }
 }
