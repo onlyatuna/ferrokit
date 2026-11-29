@@ -429,9 +429,8 @@ impl Win32EventDispatcher {
                     if msg.message == WM_QUIT {
                         return DispatchResult::Quit(msg.wParam as i32);
                     }
-                    // The internal wake-up is handled before the native event filter, as Qt does
-                    // : a filter must not swallow it and leave
-                    // `wakeup_pending` set forever.
+                    // Handle the internal wake-up before native event filters so a filter cannot
+                    // swallow it and leave `wakeup_pending` set forever.
                     if msg.hwnd == self.internal_hwnd && msg.message == WM_FERROKIT_WAKEUP {
                         self.wakeup_pending.store(false, Ordering::Release);
                         awoken = true;

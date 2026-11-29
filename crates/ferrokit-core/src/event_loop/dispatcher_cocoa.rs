@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! `QCocoaEventDispatcher`: the GUI event loop's dispatcher on macOS.
+//! macOS AppKit / CoreFoundation GUI event dispatcher.
 //!
-//! ferrokit's `EventLoop` sends posted events and timer events itself, around each `process_events`
-//! call (loop.rs), so every call takes Qt's path for a `processEvents` that is not `exec`
-//! : make sure `NSApp` has launched, send every queued `NSEvent`
-//! through the native event filters and `[NSApp sendEvent:]`, and if nothing was sent and the
-//! caller may wait, wait in `[NSApp nextEventMatchingMask:untilDate:…]` (which runs the main run
-//! loop) until an event arrives or the next ferrokit timer is due (:273-285, :479-487). `wake_up`, from
-//! any thread, signals a run loop source whose callback posts an application-defined `NSEvent`
-//! that ends the wait (:525-531, :877-916).
+//! ferrokit's `EventLoop` delivers posted events and timer events around each
+//! `process_events` call. Accordingly, `CocoaEventDispatcher` ensures `NSApp` has completed
+//! launch initialization, drains queued `NSEvent`s through the native event filters and
+//! `[NSApp sendEvent:]`, and—when nothing was dispatched and `can_wait` is true—blocks in
+//! `[NSApp nextEventMatchingMask:untilDate:inMode:dequeue:]` (which drives the main
+//! `CFRunLoop`) until an event arrives or the next ferrokit timer is due. `wake_up` may be
+//! called from any thread and signals a version-0 `CFRunLoopSource` on the main run loop,
+//! whose callback posts an application-defined `NSEvent` to unblock a waiting
+//! `nextEventMatchingMask:` call.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -108,7 +109,7 @@ const NS_EVENT_MASK_ANY: usize = usize::MAX;
 /// Application-defined `NSEvent` subtype used to wake the Cocoa event loop.
 const WAKEUP_SUBTYPE: i16 = 0x464B;
 
-/// The classes and selectors the dispatcher sends to, looked up once.
+/// Cached Objective-C classes and selectors used by the Cocoa dispatcher.
 struct Runtime {
     ns_application: Id,
     ns_event: Id,
@@ -125,19 +126,20 @@ struct Runtime {
     date_from_now: Sel,
 }
 
-// SAFETY: [inferred] the `Id`/`Sel` fields are class objects and interned selectors from the
-// Objective-C runtime; they are looked up once, never mutated afterwards, and the runtime
-// documents class lookup and selectors as process-wide and thread-safe. The field types are
-// raw pointers only, which is why `Send` is not automatic.
+// SAFETY: The `Id` and `Sel` fields hold Objective-C class pointers and interned selectors
+// resolved once during initialization and never mutated afterwards. Per the Objective-C runtime
+// specification, class objects and selectors are process-wide immutable handles safe to share
+// across threads.
 unsafe impl Send for Runtime {}
-// SAFETY: same as `Send` above: the fields are immutable after construction, so shared
-// access from several threads reads only constant pointers.
+// SAFETY: Same as `Send`: all fields are immutable after construction, so concurrent reads
+// from multiple threads only access constant pointers.
 unsafe impl Sync for Runtime {}
 
-// SAFETY: `objc_getClass` and `sel_registerName` are given NUL-terminated C-string literals
-// (`c"..."`) that outlive the calls and may be called from any thread per the Objective-C
-// runtime documentation. [inferred] AppKit and Foundation are linked by the `#[link]` blocks
-// in `ffi`, so the classes exist; a null class would only make later message sends no-ops.
+// SAFETY: `objc_getClass` and `sel_registerName` receive NUL-terminated static C-string
+// literals (`c"..."`) that outlive the calls and are thread-safe per the Objective-C runtime
+// specification. AppKit and Foundation are linked via the `#[link]` blocks in `ffi`, so these
+// classes are present at runtime; a null pointer would simply make subsequent message sends
+// no-ops.
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| unsafe {
     use ffi::{objc_getClass, sel_registerName};
     Runtime {
@@ -160,20 +162,19 @@ static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| unsafe {
     }
 });
 
-/// `[receiver sel]` through `objc_msgSend` cast to `R (Id, Sel)`.
+/// Invokes `[receiver sel]` via `objc_msgSend` cast to `extern "C-unwind" fn(Id, Sel) -> R`.
 ///
 /// # Safety
-/// `receiver` is nil or a live object (or class) that responds to `sel`, and the method `sel`
-/// names takes no arguments and returns `R` under the C calling convention: `R` is `()` for a
-/// void method, or a type of the same size and register class as the return type (an object
-/// pointer, integer, `BOOL` as `i8`, ...), never a struct that needs `objc_msgSend_stret`. The
-/// thread rules of the receiver (AppKit: main thread) apply.
+/// `receiver` must be nil or a valid Objective-C object/class that responds to `sel`. The
+/// target method must take zero arguments and return `R` under the C ABI (`()` for `void`, or
+/// a register-sized scalar/pointer such as `Id` or `i8` for `BOOL`, never a struct requiring
+/// `objc_msgSend_stret`). Any thread-affinity requirements of `receiver` (such as main-thread
+/// access for AppKit objects) must be upheld by the caller.
 unsafe fn send0<R>(receiver: Id, sel: Sel) -> R {
-    // SAFETY: `objc_msgSend` is a trampoline that jumps to the method implementation with the
-    // registers it was called with, so calling it through the method's own signature is how it
-    // is meant to be used; the caller guarantees that `(Id, Sel) -> R` is that signature (this
-    // function's contract). The transmute turns the function's address (`*const ()`) into a
-    // function pointer of the same size, which is defined; the call is sound by the contract.
+    // SAFETY: `objc_msgSend` dispatches to the method implementation with the exact ABI
+    // registers passed by the caller. Transmuting its symbol address (`*const ()`) to a
+    // function pointer of matching arity and return type is valid, and the call is sound under
+    // this function's safety contract.
     unsafe {
         let f: unsafe extern "C-unwind" fn(Id, Sel) -> R =
             std::mem::transmute(ffi::objc_msgSend as *const ());
@@ -181,14 +182,14 @@ unsafe fn send0<R>(receiver: Id, sel: Sel) -> R {
     }
 }
 
-/// `[receiver sel:a]` through `objc_msgSend` cast to `R (Id, Sel, A)`.
+/// Invokes `[receiver sel:a]` via `objc_msgSend` cast to `extern "C-unwind" fn(Id, Sel, A) -> R`.
 ///
 /// # Safety
-/// As [`send0`], for a method taking one argument whose C type matches `A` (same size and
-/// register class, passed by value).
+/// Same invariants as [`send0`], for a method taking one by-value argument whose C ABI type
+/// matches `A`.
 unsafe fn send1<A, R>(receiver: Id, sel: Sel, a: A) -> R {
-    // SAFETY: as in `send0`: the caller guarantees `(Id, Sel, A) -> R` is the signature of the
-    // method `sel` names on `receiver`.
+    // SAFETY: Per `send0`, the caller guarantees `(Id, Sel, A) -> R` matches the Objective-C
+    // method signature for `sel` on `receiver`.
     unsafe {
         let f: unsafe extern "C-unwind" fn(Id, Sel, A) -> R =
             std::mem::transmute(ffi::objc_msgSend as *const ());
@@ -196,13 +197,15 @@ unsafe fn send1<A, R>(receiver: Id, sel: Sel, a: A) -> R {
     }
 }
 
-/// `[receiver sel:a with:b]` through `objc_msgSend` cast to `R (Id, Sel, A, B)`.
+/// Invokes `[receiver sel:a with:b]` via `objc_msgSend` cast to
+/// `extern "C-unwind" fn(Id, Sel, A, B) -> R`.
 ///
 /// # Safety
-/// As [`send0`], for a method taking two arguments whose C types match `A` and `B`.
+/// Same invariants as [`send0`], for a method taking two by-value arguments whose C ABI types
+/// match `A` and `B`.
 unsafe fn send2<A, B, R>(receiver: Id, sel: Sel, a: A, b: B) -> R {
-    // SAFETY: as in `send0`: the caller guarantees `(Id, Sel, A, B) -> R` is the signature of
-    // the method `sel` names on `receiver`.
+    // SAFETY: Per `send0`, the caller guarantees `(Id, Sel, A, B) -> R` matches the Objective-C
+    // method signature for `sel` on `receiver`.
     unsafe {
         let f: unsafe extern "C-unwind" fn(Id, Sel, A, B) -> R =
             std::mem::transmute(ffi::objc_msgSend as *const ());
@@ -210,43 +213,41 @@ unsafe fn send2<A, B, R>(receiver: Id, sel: Sel, a: A, b: B) -> R {
     }
 }
 
-/// An Objective-C autorelease pool for the scope (Qt's `QMacAutoReleasePool`).
+/// Scoped Objective-C autorelease pool guard backed by `objc_autoreleasePoolPush` /
+/// `objc_autoreleasePoolPop`.
 struct AutoreleasePool(*mut c_void);
 
 impl AutoreleasePool {
     fn new() -> Self {
-        // SAFETY: `objc_autoreleasePoolPush` takes no arguments and may be called on any
-        // thread; the returned token is popped once by `Drop`.
+        // SAFETY: `objc_autoreleasePoolPush` takes no arguments and returns an opaque pool
+        // token that is popped once when `Drop` runs.
         Self(unsafe { ffi::objc_autoreleasePoolPush() })
     }
 }
 
 impl Drop for AutoreleasePool {
     fn drop(&mut self) {
-        // SAFETY: [inferred] `self.0` is the token returned by the `objc_autoreleasePoolPush`
-        // in `new`; pools are popped exactly once and, being stack-scoped guards, in reverse
-        // order of creation on the same thread.
+        // SAFETY: `self.0` is the token returned by `objc_autoreleasePoolPush` in `new`, and
+        // stack-scoped guards are dropped in LIFO order on the creating thread.
         unsafe { ffi::objc_autoreleasePoolPop(self.0) }
     }
 }
 
 fn ns_app() -> Id {
     let rt = &*RUNTIME;
-    // SAFETY: [inferred] `ns_application` is the `NSApplication` class and `sharedApplication`
-    // takes no argument and returns an object, matching `send0::<Id>`. The class and selector
-    // were resolved by `RUNTIME` just above.
+    // SAFETY: `rt.ns_application` is the `NSApplication` class and `sharedApplication` takes no
+    // arguments and returns `Id`, matching `send0::<Id>`.
     unsafe { send0(rt.ns_application, rt.shared_application) }
 }
 
-/// `[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode
+/// Calls `[app nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode
 /// dequeue:YES]`.
 fn next_event(app: Id, until: Id) -> Id {
     let rt = &*RUNTIME;
-    // SAFETY: [inferred] `f` is `objc_msgSend` cast to the signature of
-    // `nextEventMatchingMask:untilDate:inMode:dequeue:` (mask `NSUInteger`, `NSDate*`,
-    // mode `NSString*`, `BOOL`; returns `NSEvent*`); `app` is `NSApp` and `until` is null or a
-    // live `NSDate`, both supplied by this module's callers on the main thread
-    // (`process_events` asserts it); `NSDefaultRunLoopMode` is an AppKit constant.
+    // SAFETY: `f` matches `nextEventMatchingMask:untilDate:inMode:dequeue:` (`NSUInteger`,
+    // `NSDate *`, `NSRunLoopMode`, `BOOL` -> `NSEvent *`). `app` is `NSApp` and `until` is
+    // either null or a live `NSDate` created on the main thread inside an active autorelease
+    // pool; `NSDefaultRunLoopMode` is a Foundation constant.
     unsafe {
         let f: unsafe extern "C-unwind" fn(Id, Sel, usize, Id, Id, i8) -> Id =
             std::mem::transmute(ffi::objc_msgSend as *const ());
@@ -261,20 +262,15 @@ fn next_event(app: Id, until: Id) -> Id {
     }
 }
 
-/// `cancelWaitForMoreEvents`: posts the application-defined
-/// wake-up event that ends a wait in `nextEventMatchingMask:`.
+/// Posts an application-defined `NSEvent` to unblock `nextEventMatchingMask:`.
 fn post_wakeup_event() {
     let _pool = AutoreleasePool::new();
     let rt = &*RUNTIME;
-    // SAFETY: [inferred] `make` is declared with the argument and return types of
-    // `+[NSEvent otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:
-    // subtype:data1:data2:]` (type, `NSPoint`, flags, timestamp, window number, context,
-    // subtype, two data words; returns an object), receiver `rt.ns_event` is the `NSEvent`
-    // class, and the `NSPoint` is passed by value. `postEvent:atStart:` takes (`Id`, `BOOL`)
-    // and returns void, matching `send2::<Id, i8, ()>`; the event is autoreleased by the
-    // pool above, which outlives both calls. [inferred] `postEvent:atStart:` only enqueues the
-    // event; this function runs on the main thread (from the run loop source callback, the
-    // launch timer, and `wait_for_more_events`' caller), as Qt's `cancelWaitForMoreEvents`.
+    // SAFETY: `make` matches `+[NSEvent otherEventWithType:location:modifierFlags:timestamp:
+    // windowNumber:context:subtype:data1:data2:]` returning an autoreleased `NSEvent *` bound
+    // to `_pool` above. `rt.ns_event` is the `NSEvent` class, `NSPoint` is passed by value, and
+    // `postEvent:atStart:` takes `(Id, i8)` returning `()`, matching `send2::<Id, i8, ()>`.
+    // Called on the main thread from `wake_source_perform` or `stop_nsapp_after_launch`.
     unsafe {
         let make: unsafe extern "C-unwind" fn(
             Id,
@@ -306,18 +302,18 @@ fn post_wakeup_event() {
     }
 }
 
-/// Qt's `nsAppRunCalledByQt`: `NSApp` was launched by `ensure_nsapp_initialized`.
+/// Tracks whether `ensure_nsapp_initialized` has already invoked `[NSApp run]`.
 static NSAPP_RUN_CALLED: AtomicBool = AtomicBool::new(false);
-/// Qt's `initializingNSApplication`.
+/// True while `[NSApp run]` is executing its initial launch cycle.
 static INITIALIZING_NSAPP: AtomicBool = AtomicBool::new(false);
-/// A wake-up source fired while `NSApp` was launching and must fire again afterwards.
+/// Records a wake-up signal received while `INITIALIZING_NSAPP` was true so it is re-signaled
+/// once launch completes.
 static WAKE_DEFERRED: AtomicBool = AtomicBool::new(false);
-/// The main thread is inside a `process_events` call that may wait (Qt's `processEventsFlags`
-/// with `WaitForMoreEvents` and without `EventLoopExec`, :908-916).
+/// True while the main thread is in `process_events` with `can_wait == true` and may be
+/// waiting inside `nextEventMatchingMask:`.
 static WAIT_FOR_MORE_EVENTS: AtomicBool = AtomicBool::new(false);
 
-/// The posted-events source's callback, on the main thread (:877-896). Posted and timer events
-/// are sent by the ferrokit event loop, so the callback only ends a wait.
+/// Run-loop source callback executed on the main thread when `WakeSource` is signaled.
 extern "C" fn wake_source_perform(_info: *mut c_void) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if INITIALIZING_NSAPP.load(Ordering::SeqCst) {
@@ -330,27 +326,27 @@ extern "C" fn wake_source_perform(_info: *mut c_void) {
     }));
 }
 
-/// Runs once `[NSApp run]` has launched the application (:568-572).
+/// One-shot main run-loop timer callback that stops `[NSApp run]` right after AppKit finishes
+/// launching.
 extern "C" fn stop_nsapp_after_launch(_timer: CFTypeRef, _info: *mut c_void) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let app = ns_app();
-        // SAFETY: [inferred] `stop:` takes one object argument and returns void, matching
-        // `send1::<Id, ()>`; `app` is `NSApp` from `ns_app()` and the sender argument may be
-        // `NSApp` itself. This timer callout runs on the main run loop (the timer was added to
-        // `CFRunLoopGetMain` in `ensure_nsapp_initialized`).
+        // SAFETY: `stop:` takes one `Id` sender argument and returns `()`, matching
+        // `send1::<Id, ()>`. Executed on the main thread by the main run loop timer scheduled
+        // in `ensure_nsapp_initialized`.
         unsafe { send1::<Id, ()>(app, RUNTIME.stop, app) };
         post_wakeup_event();
     }));
 }
 
-/// The version-0 run loop source on the main run loop's common modes that `wake_up` signals
-/// (Qt's `postedEventsSource`, :786-801).
+/// Version-0 `CFRunLoopSource` attached to the main run loop in `kCFRunLoopCommonModes`.
 struct WakeSource(CFTypeRef);
 
-// SAFETY: the wrapped run loop source is only passed to CFRunLoopSourceSignal, CFRunLoopWakeUp
-// and CFRunLoopSourceInvalidate, which are thread-safe; moving the reference is fine.
+// SAFETY: `CFRunLoopSourceSignal`, `CFRunLoopWakeUp`, `CFRunLoopGetMain`, and
+// `CFRunLoopSourceInvalidate` are thread-safe CoreFoundation functions, so transferring
+// ownership of the source handle across threads is sound.
 unsafe impl Send for WakeSource {}
-// SAFETY: as for `Send`: shared use only calls the thread-safe functions above.
+// SAFETY: Shared references only invoke thread-safe CoreFoundation signaling/wakeup calls.
 unsafe impl Sync for WakeSource {}
 
 impl WakeSource {
@@ -367,11 +363,10 @@ impl WakeSource {
             cancel: None,
             perform: Some(wake_source_perform),
         };
-        // SAFETY: `context` is a live local of the declared `CFRunLoopSourceContext` layout
-        // (version 0, every unused callback `None`, `perform` an `extern "C"` fn of the right
-        // type); `CFRunLoopSourceCreate` copies it, so it need not outlive the call. The
-        // result is checked non-null before it is added to the main run loop, and
-        // `kCFRunLoopCommonModes` is a CoreFoundation constant.
+        // SAFETY: `context` is a stack-allocated version-0 `CFRunLoopSourceContext` with
+        // unused callbacks set to `None` and `perform` set to `wake_source_perform`;
+        // `CFRunLoopSourceCreate` copies `context` during the call. The returned handle is
+        // asserted non-null before registering on the main run loop with `kCFRunLoopCommonModes`.
         unsafe {
             let source = ffi::CFRunLoopSourceCreate(std::ptr::null(), 0, &mut context);
             assert!(!source.is_null(), "CFRunLoopSourceCreate");
@@ -380,12 +375,10 @@ impl WakeSource {
         }
     }
 
-    /// `QCocoaEventDispatcher::wakeUp` (:525-531).
     fn signal(&self) {
-        // SAFETY: `self.0` is the source created in `new` and stays alive while `&self` does
-        // (released only in `Drop`); per the Core Foundation documentation
-        // `CFRunLoopSourceSignal`, `CFRunLoopWakeUp` and `CFRunLoopGetMain` may be called from
-        // any thread.
+        // SAFETY: `self.0` remains valid for the lifetime of `&self` (invalidated and released
+        // only in `Drop`). `CFRunLoopSourceSignal`, `CFRunLoopWakeUp`, and `CFRunLoopGetMain`
+        // are thread-safe CoreFoundation APIs.
         unsafe {
             ffi::CFRunLoopSourceSignal(self.0);
             ffi::CFRunLoopWakeUp(ffi::CFRunLoopGetMain());
@@ -395,9 +388,9 @@ impl WakeSource {
 
 impl Drop for WakeSource {
     fn drop(&mut self) {
-        // SAFETY: `self.0` is the source created in `new`, owned only by this `WakeSource`;
-        // `Drop` runs once (the `Arc` in the dispatcher and its handles drops it after the last
-        // holder), so it is invalidated and its single retain released exactly once.
+        // SAFETY: `self.0` is owned exclusively by this `WakeSource` (shared via `Arc` with
+        // handles, so `Drop` runs once when the last reference drops). Invalidation and
+        // `CFRelease` happen exactly once.
         unsafe {
             ffi::CFRunLoopSourceInvalidate(self.0);
             ffi::CFRelease(self.0);
@@ -427,8 +420,8 @@ impl Default for CocoaEventDispatcher {
     }
 }
 
-/// RAII guard that clears `INITIALIZING_NSAPP` and flushes any deferred wake-up on scope exit,
-/// including unwinding.
+/// RAII guard that clears `INITIALIZING_NSAPP` and replays any deferred wake-up on scope exit,
+/// including during stack unwinding.
 struct InitializingNsAppGuard<'a> {
     wake: &'a WakeSource,
 }
@@ -442,14 +435,15 @@ impl Drop for InitializingNsAppGuard<'_> {
     }
 }
 
-/// RAII guard that invalidates and releases a `CFRunLoopTimer` on scope exit, including unwinding.
+/// RAII guard that invalidates and releases a `CFRunLoopTimer` on scope exit, including
+/// during stack unwinding.
 struct LaunchTimerGuard(CFTypeRef);
 
 impl Drop for LaunchTimerGuard {
     fn drop(&mut self) {
         // SAFETY: `self.0` is the non-null `CFRunLoopTimer` created in
-        // `ensure_nsapp_initialized`, owned solely by this guard, so it is invalidated and its
-        // single retain released exactly once.
+        // `ensure_nsapp_initialized` and owned exclusively by this guard, so it is invalidated
+        // and released exactly once.
         unsafe {
             ffi::CFRunLoopTimerInvalidate(self.0);
             ffi::CFRelease(self.0);
@@ -457,8 +451,8 @@ impl Drop for LaunchTimerGuard {
     }
 }
 
-/// RAII guard that restores `WAIT_FOR_MORE_EVENTS` to its outer value on scope exit, including
-/// unwinding.
+/// RAII guard that restores `WAIT_FOR_MORE_EVENTS` to its previous value on scope exit,
+/// including during stack unwinding.
 struct WaitForMoreEventsGuard {
     outer_wait: bool,
 }
@@ -491,13 +485,13 @@ impl CocoaEventDispatcher {
         }
     }
 
-    /// `ensureNSAppInitialized` (:537-575): launch `NSApp` with `[NSApp run]` and stop it as soon
-    /// as it runs, so AppKit does its launch work (`finishLaunching`) before events are processed.
+    /// Ensures `NSApp` has completed AppKit launch initialization by scheduling a zero-interval
+    /// `CFRunLoopTimer` that stops `[NSApp run]` immediately after launch.
     fn ensure_nsapp_initialized(&self, app: Id) {
         let rt = &*RUNTIME;
         if NSAPP_RUN_CALLED.load(Ordering::SeqCst)
-            // SAFETY: [inferred] `app` is the `NSApp` instance from `ns_app()` and `isRunning`
-            // takes no arguments and returns `BOOL` (read as `i8`), matching `send0::<i8>`.
+            // SAFETY: `app` is `NSApp` and `isRunning` takes zero arguments and returns `BOOL`
+            // (`i8`), matching `send0::<i8>`.
             || unsafe { send0::<i8>(app, rt.is_running) } != 0
         {
             return;
@@ -505,12 +499,11 @@ impl CocoaEventDispatcher {
         NSAPP_RUN_CALLED.store(true, Ordering::SeqCst);
         INITIALIZING_NSAPP.store(true, Ordering::SeqCst);
         let _init_guard = InitializingNsAppGuard { wake: &self.wake };
-        // SAFETY: [inferred] Runs on the main thread (`process_events` asserts it before
-        // calling this). `CFRunLoopTimerCreate` gets a null allocator (default), a plain
-        // `extern "C"` callout of the declared `TimerCallback` type and a null context;
-        // its result is checked non-null before use, and `_timer_guard` invalidates and releases
-        // the timer when the scope exits (normally or via unwind). `run` takes no arguments,
-        // matching `send0::<()>`.
+        // SAFETY: Called on the main thread (enforced by `process_events`).
+        // `CFRunLoopTimerCreate` receives a null default allocator, `stop_nsapp_after_launch`
+        // matching `TimerCallback`, and a null context; the timer is asserted non-null and
+        // guarded by `LaunchTimerGuard` so it is invalidated and released on exit or unwind.
+        // `[NSApp run]` takes no arguments and returns `()`, matching `send0::<()>`.
         unsafe {
             let main = ffi::CFRunLoopGetMain();
             let now = ffi::CFAbsoluteTimeGetCurrent();
@@ -530,8 +523,8 @@ impl CocoaEventDispatcher {
         }
     }
 
-    /// Sends every queued `NSEvent` the native event filters do not consume to
-    /// `[NSApp sendEvent:]` (:426-451). Returns whether any was sent.
+    /// Drains all currently queued `NSEvent`s through the native event filter chain and
+    /// `[NSApp sendEvent:]`. Returns `true` if at least one event was dispatched.
     fn send_queued_events(&self, app: Id) -> bool {
         let rt = &*RUNTIME;
         let mut sent = false;
@@ -547,28 +540,26 @@ impl CocoaEventDispatcher {
                 &NativeMessage::Mac(event),
                 &mut result,
             ) {
-                // SAFETY: [inferred] `sendEvent:` takes one object argument and returns void,
-                // matching `send1::<Id, ()>`; `app` is `NSApp` and `event` is the non-null
-                // `NSEvent` just dequeued above, inside this iteration's autorelease pool. Runs
-                // on the main thread (only reached from `process_events`, which asserts it).
+                // SAFETY: `sendEvent:` takes one `Id` argument and returns `()`, matching
+                // `send1::<Id, ()>`. `app` is `NSApp` and `event` is the non-null `NSEvent`
+                // dequeued on the main thread inside this iteration's autorelease pool.
                 unsafe { send1::<Id, ()>(app, rt.send_event, event) };
                 sent = true;
             }
         }
     }
 
-    /// `qt_mac_waitForMoreEvents` (:273-285), bounded by `timeout`: waits for an event, then puts
-    /// it back at the front of the queue. Returns whether one arrived.
+    /// Waits in `nextEventMatchingMask:untilDate:inMode:dequeue:` up to `timeout` (or
+    /// `distantFuture` when `None`), then re-posts any received event at the front of the queue
+    /// so the caller's drain loop dispatches it.
     fn wait_for_more_events(app: Id, timeout: Option<Duration>) -> bool {
         let rt = &*RUNTIME;
         let _pool = AutoreleasePool::new();
-        // SAFETY: [inferred] `rt.ns_date` is the `NSDate` class and the selectors are
-        // `dateWithTimeIntervalSinceNow:` (one `f64` argument, returns an object) and
-        // `distantFuture` (no argument, returns an object), so the `send0`/`send1` signatures
-        // match the methods; `until` is passed straight to `next_event`. `app` is `NSApp` from
-        // `process_events`, the only caller, which asserts it runs on the main thread; the
-        // event it returns is non-null (checked) and re-posted with `postEvent:atStart:`
-        // (`Id`, `BOOL`) as in Qt's `qt_mac_waitForMoreEvents`.
+        // SAFETY: `rt.ns_date` is the `NSDate` class; `dateWithTimeIntervalSinceNow:` takes
+        // `f64` and returns `Id`, and `distantFuture` takes no arguments and returns `Id`,
+        // matching `send1`/`send0`. `until` is passed to `next_event` on the main thread, and
+        // any non-null `NSEvent` returned is re-enqueued at the front via `postEvent:atStart:`
+        // (`send2::<Id, i8, ()>` with `atStart = 1`).
         unsafe {
             let until: Id = match timeout {
                 Some(timeout) => send1(rt.ns_date, rt.date_from_now, timeout.as_secs_f64()),
@@ -606,8 +597,6 @@ impl EventDispatcher for CocoaEventDispatcher {
         self.native_filters.filter_native(event_type, msg, result)
     }
 
-    /// `QCocoaEventDispatcher::processEvents` without `EventLoopExec` (:287-510): `Normal` if an
-    /// event was sent (Qt's `true`), otherwise `Timeout`.
     fn process_events(
         &self,
         can_wait: bool,
@@ -628,7 +617,7 @@ impl EventDispatcher for CocoaEventDispatcher {
             if !wait || !Self::wait_for_more_events(app, next_timer_timeout) {
                 break false;
             }
-            // Send the event that ended the wait, without waiting again (:483-487).
+            // Drain the event that ended the wait without blocking a second time.
             WAIT_FOR_MORE_EVENTS.store(false, Ordering::SeqCst);
             wait = false;
         };
@@ -641,8 +630,6 @@ impl EventDispatcher for CocoaEventDispatcher {
         }
     }
 
-    /// Timers live in the event loop's `TimerRegistry`; `process_events` waits until the next one
-    /// is due.
     fn register_timer(&self, _entry: &TimerEntry) {}
 
     fn unregister_timer(&self, _entry: &TimerEntry) {}

@@ -3,7 +3,7 @@ use super::*;
 
 /// Why a parent change was refused. Nothing is changed when an error is returned, except for
 /// [`ReparentError::DifferentThread`] from [`set_parent`] and [`set_parent_by_id`], where
-/// the child is detached from its old parent (matching Qt `setParent(nullptr)` detach semantics).
+/// the child is detached from its old parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReparentError {
     /// [`set_parent`]: the object is held by its parent's `owned_children`. Detaching it there
@@ -33,16 +33,15 @@ pub enum ReparentError {
     /// The new parent belongs to a different thread than the child: their thread affinities
     /// (`ObjectData::thread_id`) differ, and a parent and its children share one thread. What is
     /// left behind depends on the call:
-    /// - [`set_parent`] and [`set_parent_by_id`] do what Qt's `setParent` does. The child is removed
-    ///   from its old parent in both the registry and local data, the old parent receives `ChildRemoved`,
-    ///   the child is left without a parent (`parent() == None`), and Qt's warning goes to stderr.
+    /// - [`set_parent`] and [`set_parent_by_id`] detach the child from its old parent in both
+    ///   the registry and local data, send `ChildRemoved` to the old parent, leave the child
+    ///   without a parent (`parent() == None`), and log a warning to stderr.
     ///   This detach behavior is an explicit, documented exception to the general "zero state mutation
     ///   on failure" rule of other reparent errors.
     /// - [`reparent_owned_object`] changes nothing and prints nothing: the child stays with its old
-    ///   parent, which still owns it. Qt would detach the child.
+    ///   parent, which still owns it.
     /// - [`add_owned_child`] attaches nothing and prints nothing, and hands the `Box` back: the
-    ///   child has no parent and the parent's children are as they were. Qt's constructor leaves
-    ///   the new object without a parent in the same way, but warns.
+    ///   child has no parent and the parent's children are as they were.
     DifferentThread,
 }
 
@@ -191,26 +190,23 @@ pub(super) fn ancestors_in(
 /// `ChildRemoved`/`ChildAdded` to the registered parents.
 ///
 /// Refuses with [`ReparentError::OwnedByParent`] when a parent owns the child; use
-/// [`reparent_owned_object`] for those. Qt's `setParent_helper` never destroys
-/// the child; here the borrow `child` points into the object the parent owns, so ownership has to
-/// move through an id-based call.
+/// [`reparent_owned_object`] for those, because the borrow `child` points into the object the
+/// parent owns, so ownership must move through an id-based call.
 ///
 /// Refuses with [`ReparentError::InvalidParent`], changing nothing, when `new_parent` is the
-/// child itself or one of its descendants. Qt's release build accepts that and builds a cycle,
-/// which Qt documents as undefined behavior.
+/// child itself or one of its descendants.
 ///
 /// Thread affinity: the child's thread and the new parent's thread (`ObjectData::thread_id`, as
 /// [`move_to_thread`](crate::object::move_to_thread) changes it) must be the same, because a parent and its children share one
-/// thread. Otherwise, as in Qt (line numbers differ between Qt versions,
-/// these were checked against Qt 6.11.2's), the child is removed from its old parent,
-/// which receives `ChildRemoved`, and is left without a parent; a warning goes to stderr, and this
+/// thread. Otherwise, the child is removed from its old parent, which receives `ChildRemoved`,
+/// and is left without a parent; a warning goes to stderr, and this
 /// returns [`ReparentError::DifferentThread`]. Only the two affinities are compared. The calling
 /// thread is not checked, but a registered child must still be used on the thread it is registered
 /// on (see the thread rules in [`crate::object`]). [`reparent_owned_object`] and [`add_owned_child`] refuse the same
 /// pairs without detaching anything and without the warning; see [`ReparentError::DifferentThread`].
 ///
 /// The parent does not own the child: whoever does keeps the child alive and frees it.
-/// Dropping the parent does not destroy such a child (Qt deletes it). The parent unregisters its
+/// Dropping the parent does not destroy such a child; the parent unregisters its
 /// children (see [`unregister_qobject`] for what that ends), including a child attached while a
 /// running callback borrowed the parent. [`ObjectData::parent`] of the child returns `None` once
 /// the parent has been dropped or unregistered, provided the parent was registered when this was
@@ -233,17 +229,14 @@ pub(super) fn ancestors_in(
 /// unregistered parent while it was unregistered keeps that link when it is registered; the
 /// registry then has it on the object's record only, and not in the parent's list.) A new parent
 /// of another thread affinity gets [`ReparentError::DifferentThread`] instead, registered or not.
-/// Qt has no such case (a `QObject*` is always a live object), so nothing more is specified for
-/// it. [`reparent_owned_object`] and [`add_owned_child`] refuse an unregistered parent.
+/// [`reparent_owned_object`] and [`add_owned_child`] refuse an unregistered parent.
 ///
 /// # Events and what they see
 /// The registry is changed completely before the first event. From `ChildRemoved` on,
 /// [`query_object_parent`], [`query_object_children`] and the registry's lists show the finished
-/// change. What the objects keep themselves follows Qt's order (`setParent_helper` removes the
-/// child from the old parent's list, sends `ChildRemoved`, and only then changes the child's
-/// parent and the new parent's list): the old parent's own `children()` has lost the child when it
-/// gets `ChildRemoved`; the child's own `parent()` and the new parent's own `children()` change
-/// after that handler has returned, and `ChildAdded` sees all of it.
+/// change. Locally, the old parent is updated first: the old parent's own `children()` has lost
+/// the child when it gets `ChildRemoved`; the child's own `parent()` and the new parent's own
+/// `children()` change after that handler has returned, and `ChildAdded` sees all of it.
 ///
 /// An object whose borrow is held by a running callback has its list change applied when that
 /// callback returns, and its event is posted to the thread's event queue: the next event
@@ -341,9 +334,9 @@ pub fn query_pending_parent_sync(child_id: ObjectId) -> Option<bool> {
 /// # Thread affinity and DifferentThread detach exception
 ///
 /// When `new_parent` belongs to a different thread affinity than `child_id`, `set_parent_by_id`
-/// follows Qt `setParent` semantics: the child is detached from its old parent in both registry
-/// and local data (the old parent receives `ChildRemoved`), left parentless (`parent() == None`),
-/// a warning is printed to stderr, and `Err(ReparentError::DifferentThread)` is returned.
+/// detaches the child from its old parent in both registry and local data (the old parent
+/// receives `ChildRemoved`), leaves it parentless (`parent() == None`), prints a warning to
+/// stderr, and returns `Err(ReparentError::DifferentThread)`.
 /// This detach behavior is an explicit, documented exception to the general "zero state mutation
 /// on failure" guarantee of other reparent errors.
 ///

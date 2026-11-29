@@ -16,35 +16,37 @@ use crate::timer::TimerRegistry;
 
 #[allow(unused_imports)]
 use crate::event_loop::dispatcher::EventDispatcher;
+
 thread_local! {
     static APPLICATION_EVENT_FILTERS: RefCell<EventFilterChain> = RefCell::new(EventFilterChain::new());
 }
 
+/// Installs an object as an application-wide event filter on the current thread.
 pub fn install_application_event_filter(filter: ObjectId) {
     APPLICATION_EVENT_FILTERS.with(|filters| {
         filters.borrow_mut().install(filter);
     });
 }
 
+/// Removes an application-wide event filter from the current thread.
 pub fn remove_application_event_filter(filter: ObjectId) {
     APPLICATION_EVENT_FILTERS.with(|filters| {
         filters.borrow_mut().remove(filter);
     });
 }
 
+/// Clears all application-wide event filters on the current thread.
 pub fn clear_application_event_filters() {
     APPLICATION_EVENT_FILTERS.with(|filters| {
         *filters.borrow_mut() = EventFilterChain::new();
     });
 }
 
-/// Qt walks the filter list by index and skips entries that have become null
-/// (application event filter dispatch,
-/// object event filter dispatch:1255-1265). `slot_at` is called once per step, so the chain is
-/// read live: a filter tombstoned by an earlier callback is skipped, and one installed during dispatch
-/// shifts the walk exactly as in Qt. No chain borrow is held while a filter runs.
-/// Returns true if a filter consumed the event.
-fn consumed_by_filter_chain(
+/// Walks a filter chain by index, querying `slot_at` on each step so no borrow on the chain is
+/// held while a filter callback runs. Tombstoned (`None`) slots are skipped, and mutations made
+/// by a filter callback are observed on subsequent steps. Returns `true` if a filter consumed the
+/// event.
+fn walk_filter_chain(
     slot_at: impl Fn(usize) -> Option<Option<ObjectId>>,
     receiver: ObjectId,
     event: &mut Event,
@@ -63,14 +65,14 @@ fn consumed_by_filter_chain(
     false
 }
 
-/// Application event filters (application event filter dispatch).
+/// Runs the current thread's application-wide event filters against `event` for `receiver`.
 fn app_filters_consumed(receiver: ObjectId, event: &mut Event) -> bool {
     let app_slot =
         |index: usize| APPLICATION_EVENT_FILTERS.with(|filters| filters.borrow().slot_at(index));
-    consumed_by_filter_chain(app_slot, receiver, event)
+    walk_filter_chain(app_slot, receiver, event)
 }
 
-/// The receiver's object event filters (object event filter dispatch).
+/// Runs `receiver`'s own object event filters against `event`.
 fn object_filters_consumed(receiver: ObjectId, event: &mut Event) -> bool {
     let object_slot = |index: usize| {
         crate::object::with_object(receiver, |obj| {
@@ -78,36 +80,30 @@ fn object_filters_consumed(receiver: ObjectId, event: &mut Event) -> bool {
         })
         .flatten()
     };
-    consumed_by_filter_chain(object_slot, receiver, event)
+    walk_filter_chain(object_slot, receiver, event)
 }
 
-/// application event filter dispatch alone:
-/// the application's event filters see `event` for `receiver`, in installation order, until one
-/// consumes it. No object filter and no `event` follows. the application uses it for a
-/// buttonless mouse move over a widget without mouse tracking, which it otherwise throws away
-/// . Returns true if a filter consumed the event.
+/// Runs only the application-wide event filters for `receiver` and `event` in installation order.
+/// Neither object filters nor the receiver's `event()` method are invoked. Returns `true` if a
+/// filter consumed the event.
 pub fn send_through_application_event_filters(receiver: ObjectId, event: &mut Event) -> bool {
     app_filters_consumed(receiver, event)
 }
 
-/// Filter-only delivery for a receiver the caller already holds (`&ObjectData`): application
-/// filters, then the receiver's object filters (application event filter dispatch and
-/// object event filter dispatch). Works for objects that are
-/// not in the QObject registry (widgets), and for callers that cannot take `&mut` on the receiver.
-/// Returns true if a filter consumed the event.
+/// Runs application-wide filters followed by `receiver`'s object filters for a caller that
+/// already holds `&ObjectData` (including objects not stored in the object registry). Returns
+/// `true` if any filter consumed the event.
 pub fn filters_consume(receiver: &ObjectData, event: &mut Event) -> bool {
     let id = receiver.id();
     if app_filters_consumed(id, event) {
         return true;
     }
     let object_slot = |index: usize| receiver.event_filters.slot_at(index);
-    consumed_by_filter_chain(object_slot, id, event)
+    walk_filter_chain(object_slot, id, event)
 }
 
-/// Delivers `event` to a receiver the caller already holds mutably: filters (see
-/// `filters_consume`) then `receiver.event(event)`, the order of event notification
-/// ( scope counter,:1237-1268 filters). Returns true when a filter
-/// consumed the event, otherwise the result of `event()`.
+/// Delivers `event` to a receiver already borrowed mutably: runs application and object filters,
+/// then invokes `receiver.event(event)` unless a filter consumed the event.
 pub fn notify_borrowed<T: QObject + ?Sized>(receiver: &mut T, event: &mut Event) -> bool {
     let _scope = ScopeLevelGuard::enter();
     if filters_consume(receiver.object_data(), event) {
@@ -116,10 +112,8 @@ pub fn notify_borrowed<T: QObject + ?Sized>(receiver: &mut T, event: &mut Event)
     receiver.event(event)
 }
 
-/// `notify_borrowed` that runs `after_app_filters` between the application filters and the
-/// receiver's object filters, where `QApplicationPrivate::notify_helper` does its own work for
-/// widgets (the `WA_UnderMouse` toggle). Not run when an application
-/// filter consumes the event.
+/// Like [`notify_borrowed`], but invokes `after_app_filters` between the application filters and
+/// the receiver's object filters when no application filter consumed the event.
 pub fn notify_borrowed_with<T: QObject + ?Sized>(
     receiver: &mut T,
     event: &mut Event,
@@ -132,7 +126,7 @@ pub fn notify_borrowed_with<T: QObject + ?Sized>(
     }
     after_app_filters(receiver, event);
     let object_slot = |index: usize| receiver.object_data().event_filters.slot_at(index);
-    if consumed_by_filter_chain(object_slot, id, event) {
+    if walk_filter_chain(object_slot, id, event) {
         return true;
     }
     receiver.event(event)
@@ -148,8 +142,8 @@ pub enum TimerDelivery {
     NotDeliverable,
 }
 
-/// Delivers a `QTimerEvent` for `timer_id` to `receiver` through application filters → object
-/// filters → `event`.
+/// Delivers a `Timer` event for `timer_id` to `receiver` through application filters, object
+/// filters, and `event()`.
 pub fn deliver_timer_event(receiver: ObjectId, timer_id: u64) -> TimerDelivery {
     let mut event = Event::new(EventKind::Timer { timer_id });
     if app_filters_consumed(receiver, &mut event) || object_filters_consumed(receiver, &mut event) {
@@ -164,15 +158,14 @@ pub fn deliver_timer_event(receiver: ObjectId, timer_id: u64) -> TimerDelivery {
 static BORROWED_SEND_REJECTIONS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-/// Synchronous sends rejected because the receiver's borrow was held by a running callback.
+/// Number of synchronous sends rejected because the receiver's mutable borrow was already held.
 #[cfg(test)]
 pub(crate) fn borrowed_send_rejections() -> usize {
     BORROWED_SEND_REJECTIONS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Whether a queued call may run for `receiver`. A non-zero receiver that is not registered on this
-/// thread was destroyed or moved away; Qt never delivers posted events to a destroyed object
-/// . `ObjectId(0)` names no object and is always allowed.
+/// Returns whether a queued call is eligible to run for `receiver`. `ObjectId(0)` targets no
+/// object and is always allowed; non-zero receivers must be registered on the current thread.
 fn queued_call_receiver_alive(receiver: ObjectId) -> bool {
     if receiver == ObjectId(0) || crate::object::qobject::registered_on_current_thread(receiver) {
         return true;
@@ -181,8 +174,7 @@ fn queued_call_receiver_alive(receiver: ObjectId) -> bool {
     false
 }
 
-/// Runs a `MetaCallNoTarget`. No borrow of `receiver` is held, so the functor can reach its
-/// receiver through `with_object_mut`, as a direct slot can.
+/// Runs a `MetaCallNoTarget` functor without holding a mutable borrow on `receiver`.
 fn run_no_target_call(receiver: ObjectId, task: crate::event::MetaCallNoTargetFn) -> bool {
     if !queued_call_receiver_alive(receiver) {
         return false;
@@ -191,10 +183,9 @@ fn run_no_target_call(receiver: ObjectId, task: crate::event::MetaCallNoTargetFn
     true
 }
 
-/// Runs a `MetaCall` with its receiver as the target. The receiver is borrowed while the functor
-/// runs. Only `ObjectId(0)`, which names no object, gets the unit target, so a downcast to a
-/// receiver type fails. A registered receiver never gets it: `notify_helper` rejects or defers a
-/// receiver that a running callback has borrowed before this call.
+/// Runs a `MetaCall` functor with `receiver` borrowed mutably as its target. `ObjectId(0)`
+/// receives `&mut ()`; non-zero receivers must be registered on this thread and not already
+/// borrowed.
 fn run_target_call(receiver: ObjectId, task: crate::event::MetaCallFn) -> bool {
     if receiver == ObjectId(0) {
         task(&mut ());
@@ -213,8 +204,7 @@ fn run_target_call(receiver: ObjectId, task: crate::event::MetaCallFn) -> bool {
 }
 
 thread_local! {
-    /// Receivers whose `DeferredDelete` an event filter consumed on this thread. Keyed by
-    /// receiver so a nested send to another object cannot change an outer delivery's outcome.
+    /// Receivers whose `DeferredDelete` event was consumed by a filter on this thread.
     static DEFERRED_DELETE_FILTERED: std::cell::RefCell<Vec<ObjectId>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -224,9 +214,8 @@ fn note_deferred_delete_filtered(receiver: ObjectId, event: &Event) {
     }
 }
 
-/// Sends a posted `DeferredDelete` and destroys the receiver unless an event filter consumed the
-/// event: Qt deletes the object in `QObject::event`, which a consuming filter never reaches
-/// ( notify; `QObject::event` DeferredDelete).
+/// Delivers a `DeferredDelete` event to `receiver` and destroys the receiver unless an event
+/// filter consumed the event.
 fn deliver_deferred_delete(receiver: ObjectId, event: &mut Event) {
     DEFERRED_DELETE_FILTERED.with(|list| list.borrow_mut().retain(|id| *id != receiver));
     let _ = catch_unwind(AssertUnwindSafe(|| send_event(receiver, event)));
@@ -241,12 +230,12 @@ fn deliver_deferred_delete(receiver: ObjectId, event: &mut Event) {
     }
 }
 
+/// Central synchronous event delivery helper: enforces thread affinity, runs application filters,
+/// handles zero-interval timers, rejects re-entrant sends to borrowed receivers, runs object
+/// filters, handles application quit and queued meta-calls, and dispatches to the receiver.
 pub fn notify_helper(receiver: ObjectId, event: &mut Event) -> bool {
-    // QScopedScopeLevelCounter in the core application.
     let _scope = ScopeLevelGuard::enter();
-    // Qt checks the receiver's thread in `sendEvent` (the check itself
-    // debug-only at). A foreign thread never runs the owner's
-    // callback here: the call is rejected in every build.
+
     if let Some(owner) = crate::object::qobject::registration_thread_of(receiver) {
         let current = ThreadId::current();
         if owner != current {
@@ -256,18 +245,16 @@ pub fn notify_helper(receiver: ObjectId, event: &mut Event) -> bool {
             return false;
         }
     }
+
     if app_filters_consumed(receiver, event) {
         note_deferred_delete_filtered(receiver, event);
         return true;
     }
 
-    // Qt posts QZeroTimerEvent to the dispatcher, not to the timer object, so object filters never
-    // see it. The dispatcher sends a QTimerEvent through sendEvent, then reposts the zero timer
-    // whatever the filter result. Top-level delivery
-    // (loop.rs process_events) holds no object borrow here.
+    // Zero-interval timer events bypass object filters on the timer token and instead deliver a
+    // standard Timer event before re-arming if the timer is still active.
     if let EventKind::ZeroTimer { timer_id } = &event.kind {
         let timer_id = *timer_id;
-        // A timer killed since the event was queued is gone: no tick, no repost.
         if crate::timer::zero_timer_armed(receiver, timer_id) {
             let _ = deliver_timer_event(receiver, timer_id);
             crate::timer::repost_zero_timer(receiver, timer_id);
@@ -275,10 +262,8 @@ pub fn notify_helper(receiver: ObjectId, event: &mut Event) -> bool {
         return true;
     }
 
-    // Qt has no borrow check in `sendEvent`: it calls the receiver
-    // directly, re-entrantly. Here the receiver's `&mut` is already held by a running callback, so
-    // the event cannot be delivered now. It is rejected visibly and the caller gets `false`. Posted
-    // events are deferred instead (`next_deliverable_index`).
+    // Reject synchronous delivery when the receiver's mutable borrow is already held by an active
+    // callback. Posted events are deferred in place by `next_deliverable_index` instead.
     if crate::object::qobject::registered_and_borrowed(receiver) {
         BORROWED_SEND_REJECTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         eprintln!(
@@ -292,8 +277,6 @@ pub fn notify_helper(receiver: ObjectId, event: &mut Event) -> bool {
         return true;
     }
 
-    // The application object's Quit runs after the filters, then the window veto and exit
-    // (2052-2058).
     if matches!(&event.kind, EventKind::Quit { .. })
         && crate::application::is_application_object(receiver)
     {
@@ -317,26 +300,23 @@ pub fn notify_helper(receiver: ObjectId, event: &mut Event) -> bool {
 
     crate::object::dispatch_to_object(receiver, event)
 }
+
 use super::dispatcher::{
     DefaultEventDispatcher, DispatchResult, DispatcherKind, EventDispatcherHandle,
     create_dispatcher,
 };
 
-/// One thread's loop state, shared by every `EventLoop` on that thread. Qt keeps one event
-/// dispatcher, one posted-event queue and one timer registry per thread (the per-thread event state). A nested
-/// an event loop only pushes itself onto the thread's stack of running loops, so an inner loop
-/// ending never tears down state the outer loop still uses.
+/// Per-thread event loop state shared by all `EventLoop` instances on that thread: one dispatcher,
+/// one posted-event queue, one timer registry, and the stack of currently running loops.
 struct ThreadLoopState {
     thread_id: ThreadId,
     dispatcher: DefaultEventDispatcher,
     queue: Arc<Mutex<EventQueue>>,
     timer_registry: Arc<Mutex<TimerRegistry>>,
-    /// The loops running `exec` on this thread, and whether they are being ended.
     running: Arc<parking_lot::Mutex<RunningLoops>>,
 }
 
-/// Exit flags of one running loop. `EventLoop::exit` affects only its own loop
-/// while `EventLoopHandle::exit` ends every loop on the thread
+/// Exit state for a single running `EventLoop`.
 #[derive(Clone)]
 struct LoopExit {
     exit_requested: Arc<AtomicBool>,
@@ -357,27 +337,18 @@ impl LoopExit {
     }
 }
 
-/// The loops running `exec` on one thread (the thread's active event loop stack) and the thread's `quit_now` flag.
+/// Active loop stack and thread-wide `quit_now` state for one thread.
 #[derive(Default)]
 struct RunningLoops {
-    /// Exit flags of every running loop, innermost last.
+    /// Exit handles of every active loop on this thread, innermost last.
     loops: Vec<LoopExit>,
-    /// Set by [`EventLoopHandle::exit`] and by a consumed `WM_QUIT` while loops run: a loop that
-    /// starts before they have all returned (a nested loop entered by an event the exiting loop
-    /// is still delivering) returns -1 at once instead of running on, as an event loop run does
-    /// while `quit_now` is set (reference behavior v6.11.2; set by thread event loop exit,
-    /// and application exit).
-    ///
-    /// Deviation from Qt: Qt sets `quit_now` even when no loop runs, and clears it only at the
-    /// start of the thread event loop and around the application event loop
-    /// (1470, 1486), so after an exit every later an event loop run
-    /// on the thread returns -1 until one of those runs. Here the flag is set only while a loop
-    /// runs and is cleared when the last running loop returns, so an exit with no loop running is
-    /// a no-op and a later `exec` on the thread runs normally.
+    /// Set when a thread-wide exit or application quit is requested while loops are running. Any
+    /// nested loop entered before all running loops unwind returns `-1` immediately; cleared once
+    /// the last running loop returns.
     quit_now: bool,
 }
 
-/// Pops a loop's entry from its thread's running-loop stack when `exec` returns.
+/// RAII guard that pops a loop from `RunningLoops` on exit and clears `quit_now` when empty.
 struct RunningLoop(Arc<parking_lot::Mutex<RunningLoops>>);
 
 impl Drop for RunningLoop {
@@ -391,15 +362,13 @@ impl Drop for RunningLoop {
 }
 
 thread_local! {
-    /// The calling thread's live loop state. Weak, so the state (and its dispatcher) lives exactly
-    /// as long as some `EventLoop` on the thread.
+    /// Weak reference to the calling thread's live loop state, kept alive while any `EventLoop` on
+    /// the thread exists.
     static THREAD_LOOP_STATE: RefCell<Weak<ThreadLoopState>> = const { RefCell::new(Weak::new()) };
 }
 
 impl ThreadLoopState {
-    /// Returns the calling thread's live state, creating it (with its timer context and loop
-    /// handle) when the thread has none. As Qt creates a thread's dispatcher once, the first
-    /// creator's `kind` wins.
+    /// Returns the calling thread's live state or initializes it with `kind` if none exists.
     fn current_or_create(kind: DispatcherKind) -> Arc<Self> {
         let existing = THREAD_LOOP_STATE.with(|slot| slot.borrow().upgrade());
         if let Some(state) = existing {
@@ -416,7 +385,7 @@ impl ThreadLoopState {
         crate::timer::register_thread_timer_context(Arc::clone(&timer_registry));
 
         let thread_id = ThreadId::current();
-        // The loop state is deliberately thread-local data shared only through `Arc` handles.
+        // Shared across handles on this thread and cross-thread event senders via `Arc`.
         #[allow(clippy::arc_with_non_send_sync)]
         let state = Arc::new(Self {
             thread_id,
@@ -443,29 +412,18 @@ impl Drop for ThreadLoopState {
     fn drop(&mut self) {
         crate::timer::unregister_thread_timer_context();
         unregister_thread_event_loop(self.thread_id);
-        // The loop is gone, so nothing turns this queue any more, yet a handle on it can outlive
-        // the loop (an `EventSender` clone, such as the one an `EventLoopThreadHandle` keeps), and
-        // what is still queued would stay queued as long as that handle lives. Qt deletes the
-        // undelivered posted events of a thread together with its the per-thread event state, and the
-        // destructor of a posted `QMetaCallEvent` releases a blocked
-        // `BlockingQueuedConnection` caller. Here the caller waits on a channel whose sender is
-        // inside the call, so the call must be dropped, not kept. The queue is closed, so a post
-        // through such a handle after this point is dropped by the poster instead of queued. The
-        // events are dropped after the queue lock is released: a payload's `Drop` may post events
-        // or unregister objects, which take that lock.
+        // Close the queue and drop any undelivered events after releasing the lock so that payload
+        // destructors (which may post events, unregister objects, or unblock callers) cannot
+        // deadlock or escape via panic during teardown.
         let undelivered = lock_unpoisoned(&self.queue).close();
         for posted in undelivered {
-            // A payload whose `Drop` panics is contained and the other events are still dropped:
-            // this runs from a destructor, possibly while the thread unwinds, and a panic that
-            // escaped from here then would abort the process.
             let _ = catch_unwind(AssertUnwindSafe(move || drop(posted)));
         }
     }
 }
 
-/// A running loop belongs to the thread that made it: its drop and `exec` use that thread's
-/// timer context, loop level and thread id, so it is `!Send` on every platform. Other threads
-/// reach the loop through an [`EventLoopHandle`].
+/// Thread-affine event loop bound to the thread that created it. Other threads interact with it
+/// through [`EventLoopHandle`] or [`EventSender`].
 ///
 /// ```compile_fail
 /// fn needs_send<T: Send>(_: T) {}
@@ -480,13 +438,8 @@ pub struct EventLoop {
 
 impl Drop for EventLoop {
     fn drop(&mut self) {
-        // The thread's last loop: nothing delivers a queued `DeferredDelete` after this, and its
-        // object would stay registered. Qt delivers them when a thread finishes
-        // (`QThreadPrivate::finish` calls `sendPostedEvents(nullptr, DeferredDelete)`). The
-        // thread's state is still alive here, so a handler runs with a working loop. What else is
-        // queued is dropped with the state (`ThreadLoopState::drop`). The flush is contained as a
-        // whole too: this may run while the thread's locals are destroyed or while it unwinds, and
-        // a panic that escaped from a destructor then would abort the process.
+        // When the thread's last `EventLoop` drops, flush any pending `DeferredDelete` events
+        // while the thread's loop state and object context are still active.
         if Arc::strong_count(&self.state) == 1 {
             let _ = catch_unwind(AssertUnwindSafe(|| self.flush_deferred_deletes()));
         }
@@ -494,14 +447,13 @@ impl Drop for EventLoop {
 }
 
 impl EventLoop {
-    /// A core event loop (worker threads and `CoreApplication`), whichever thread creates it.
+    /// Creates an event loop using the core dispatcher on the current thread.
     pub fn new() -> Self {
         Self::with_dispatcher_kind(DispatcherKind::Core)
     }
 
-    /// An event loop whose dispatcher comes from the `kind` creation path; `GuiApplication`
-    /// creates its loop with `DispatcherKind::Gui`. Loops on one thread share one dispatcher, so
-    /// the first loop created on the thread decides its kind.
+    /// Creates an event loop requesting `kind` as the dispatcher kind. If a loop already exists on
+    /// the current thread, its existing dispatcher is reused.
     pub fn with_dispatcher_kind(kind: DispatcherKind) -> Self {
         Self {
             state: ThreadLoopState::current_or_create(kind),
@@ -523,7 +475,7 @@ impl EventLoop {
         &self.state.timer_registry
     }
 
-    /// Loop recursion depth of the current thread (the thread's loop nesting depth).
+    /// Loop recursion depth on the current thread.
     pub fn loop_level(&self) -> usize {
         ThreadContext::current_loop_level()
     }
@@ -558,12 +510,8 @@ impl EventLoop {
     }
 
     pub fn post_event_with_priority(&self, receiver: ObjectId, event: Event, priority: i32) {
-        // A merged event is dropped after the queue lock is released (the slot is declared first):
-        // a payload's `Drop` may post events or unregister objects.
+        // Declared before the lock guard so any replaced/merged event drops after unlocking.
         let mut event = Some(event);
-        // The compressor runs under the queue lock: it merges into queued events in place, and
-        // the merge-or-insert decision must be atomic against other posters and the pump. See
-        // `EventLoopHandle::post_event_with_priority` for why a panicking compressor is harmless.
         let mut queue = lock_unpoisoned(&self.state.queue);
         let q = &mut *queue;
         q.post_from_slot(receiver, &mut event, priority);
@@ -573,8 +521,6 @@ impl EventLoop {
     }
 
     pub fn set_compressor(&mut self, compressor: Arc<dyn EventCompressor>) {
-        // The compressor that is replaced is dropped after the queue lock is released: its `Drop`
-        // may post events, which takes that lock.
         let replaced = lock_unpoisoned(&self.state.queue).replace_compressor(compressor);
         drop(replaced);
     }
@@ -591,12 +537,8 @@ impl EventLoop {
         delivered
     }
 
-    /// Delivers the queued `DeferredDelete` events that the loop-exit flush allows, matching
-    /// flushing deferred-delete events. Other
-    /// posted events stay queued, and so does a `DeferredDelete` whose receiver a running callback
-    /// has borrowed. A handler or destructor that panics is contained and the flush goes on, as in
-    /// a loop turn; the flush also runs when the last loop of a thread is dropped, where a panic
-    /// that escaped during unwinding would abort the process. Returns the number delivered.
+    /// Delivers queued `DeferredDelete` events permitted by a loop-exit flush. Non-delete events
+    /// and deletes targeting currently borrowed receivers remain queued.
     pub fn flush_deferred_deletes(&self) -> usize {
         {
             let mut q = lock_unpoisoned(&self.state.queue);
@@ -608,8 +550,6 @@ impl EventLoop {
                 let mut q = lock_unpoisoned(&self.state.queue);
                 let end = q.insertion_offset;
                 let levels = current_levels();
-                // As in `next_deliverable_index`, a receiver that a running callback has borrowed
-                // is not unregistered under that callback: its event stays queued.
                 let found = q.events.iter().take(end).position(|p| match p.event.kind {
                     EventKind::DeferredDelete {
                         loop_level,
@@ -636,8 +576,6 @@ impl EventLoop {
             else {
                 continue;
             };
-            // As in `pump_posted_events`: the panic hook logs a raising handler, and the receiver
-            // is unregistered all the same.
             deliver_deferred_delete(receiver, &mut event);
             delivered += 1;
         }
@@ -659,11 +597,8 @@ impl EventLoop {
             .dispatcher
             .send_timer_events(&self.state.timer_registry);
         if let DispatchResult::Quit(code) = res {
-            // A `WM_QUIT` is application quit: it ends every loop running on the thread,
-            // not only the innermost one, since the message is consumed here and the outer
-            // loops never see it (Win32 event dispatching). As `quit` leads to
-            // application exit, it also sets `quit_now`, so a loop entered before the
-            // running ones return does not run on.
+            // A native quit ends every running loop on this thread and sets `quit_now` so any
+            // nested loop entered during unwinding exits immediately.
             {
                 let mut running = self.state.running.lock();
                 if !running.loops.is_empty() {
@@ -687,17 +622,9 @@ impl EventLoop {
         self.exec_after(|| None)
     }
 
-    /// `exec`, for a thread whose own exit request (thread event loop exit) may arrive before this loop
-    /// runs. `pending_exit` is asked once the loop is registered as running, so an exit issued
-    /// at any earlier point is seen here and one issued later reaches the loop through
-    /// [`EventLoopHandle::exit`]. When it returns `Some(code)` the loop returns `code` at once,
-    /// without delivering events, as the thread event loop returns the code of an `exit` that came
-    /// before it.
-    ///
-    /// A loop entered while the thread's running loops are being ended by
-    /// [`EventLoopHandle::exit`] returns at once too: `pending_exit`'s code, else -1
-    /// . Checked under the same lock that `EventLoopHandle::exit` holds
-    /// while it tells the running loops, so a loop is either told or sees the flag.
+    /// Runs the event loop after checking `pending_exit` once the loop is registered on the
+    /// thread's running-loop stack. Returns immediately if `quit_now` is active or `pending_exit`
+    /// returns `Some(code)`.
     pub(crate) fn exec_after(&self, pending_exit: impl FnOnce() -> Option<i32>) -> i32 {
         {
             let mut running = self.state.running.lock();
@@ -705,29 +632,24 @@ impl EventLoop {
                 drop(running);
                 return pending_exit().unwrap_or(-1);
             }
-            // : entering a loop resets the exit flag, so exit issued
-            // before exec() does not end this loop.
             self.exit.exit_requested.store(false, Ordering::SeqCst);
             running.loops.push(self.exit.clone());
         }
         let _running = RunningLoop(Arc::clone(&self.state.running));
-        // : entering the application's loop drops its stale posted Quit.
         if let Some(app_id) = crate::application::app_object_on_current_thread() {
             lock_unpoisoned(&self.state.queue).remove_posted_quits_for(app_id);
         }
         let _level = LoopLevelGuard::enter();
         if let Some(code) = pending_exit() {
-            // No events are delivered: the exit came first.
             return code;
         }
         while !self.exit.exit_requested.load(Ordering::SeqCst) {
             self.process_events(true);
         }
-        // 187: the loop itself moves `loop_level`; `scope_level` is per handler.
         self.exit.return_code.load(Ordering::SeqCst)
     }
 
-    /// Ends this loop only (exiting this event loop).
+    /// Requests only this loop instance to exit with `return_code`.
     pub fn exit(&self, return_code: i32) {
         self.exit.request(return_code);
         self.state.dispatcher.wake_up();
@@ -754,14 +676,14 @@ impl EventLoop {
 }
 
 thread_local! {
-    /// True while this thread is inside the posted-event pump (normal or modal).
+    /// True while this thread is inside a posted-event pump (normal or modal).
     static POSTED_PUMP_ACTIVE: Cell<bool> = const { Cell::new(false) };
-    /// Set when a modal pump left events queued (kept deferred deletes), so the outermost normal
-    /// pump can re-arm the wake-up for them.
+    /// Set when a modal pump leaves queued events behind (such as deferred deletes) so the
+    /// outermost normal pump can re-arm the wake-up signal if they are now deliverable.
     static MODAL_PUMP_LEFT_QUEUED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// RAII marker for "a posted-event pump is running on this thread".
+/// RAII marker tracking active posted-event pump execution on the current thread.
 struct PostedPumpGuard {
     was_active: bool,
 }
@@ -780,8 +702,9 @@ impl Drop for PostedPumpGuard {
     }
 }
 
-/// Normal event-loop pump. A callback may re-enter it (nested event loops) and each call runs its
-/// own turn; `outermost` only decides which call re-arms the wake-up left by a modal pump.
+/// Pumps posted events from `queue` for a normal event-loop turn. Re-entrant calls run their own
+/// turn, while the outermost normal pump re-arms the wake-up if a prior modal pump left
+/// deliverable events queued.
 pub fn send_posted_events_for_queue(queue: &Arc<Mutex<EventQueue>>) -> (usize, Option<i32>) {
     let guard = PostedPumpGuard::enter();
     let outermost = !guard.was_active;
@@ -789,9 +712,6 @@ pub fn send_posted_events_for_queue(queue: &Arc<Mutex<EventQueue>>) -> (usize, O
     drop(guard);
 
     if outermost && MODAL_PUMP_LEFT_QUEUED.with(|f| f.replace(false)) {
-        // A native modal loop left events queued and consumed its wake-up. Re-arm it if a normal
-        // pump at the current levels can deliver them, so `process_events` returns instead of
-        // blocking on them.
         let deliverable = lock_unpoisoned(queue)
             .events
             .iter()
@@ -803,14 +723,9 @@ pub fn send_posted_events_for_queue(queue: &Arc<Mutex<EventQueue>>) -> (usize, O
     result
 }
 
-/// Pumps the current thread's posted-event queue from a native modal loop
-/// (e.g. `WM_FERROKIT_WAKEUP` reaching `internal_wnd_proc` during a Win32 sizing loop).
-///
-/// Returns `None` if no event loop is registered for this thread; otherwise the number of
-/// delivered events. Nested calls are allowed: a callback of an outer pump may open a native
-/// modal loop, and this pump then runs its own turn, so its posted events are delivered before
-/// the callback returns (Qt re-enters `sendPostedEvents`). `DeferredDelete` events are always
-/// left queued, since a modal loop runs inside an arbitrary native callback stack.
+/// Pumps the current thread's posted-event queue from inside a native modal loop. Returns `None`
+/// if no event loop is registered on this thread. `DeferredDelete` events are kept queued because
+/// a modal loop runs inside an arbitrary native callback stack.
 pub fn pump_posted_events_modal() -> Option<usize> {
     let handle = get_thread_event_sender(ThreadId::current())?;
     let _guard = PostedPumpGuard::enter();
@@ -824,13 +739,7 @@ pub fn pump_posted_events_modal() -> Option<usize> {
     Some(delivered)
 }
 
-/// Whether an exit (application exit or `quit`, [`EventLoopHandle::exit`], a consumed
-/// `WM_QUIT`) is ending the loops running on the calling thread and they have not all returned
-/// yet: the thread's `quit_now` flag. False when the
-/// thread has no loop or none is running.
-///
-/// A native modal loop that stands in for a an event loop (the popup menu's, as the popup menu modal loop runs
-/// one) checks it after each message and returns, as Qt's `exit` ends every loop of the thread.
+/// Returns whether a thread-wide exit is currently ending all running loops on the calling thread.
 pub fn thread_quit_now() -> bool {
     THREAD_LOOP_STATE
         .try_with(|slot| {
@@ -841,7 +750,7 @@ pub fn thread_quit_now() -> bool {
         .unwrap_or(false)
 }
 
-/// Current (loop level, scope level) of this thread, as the thread's loop nesting depth and `scope_level`.
+/// Current `(loop_level, scope_level)` pair for this thread.
 fn current_levels() -> (usize, usize) {
     (
         ThreadContext::current_loop_level(),
@@ -849,10 +758,7 @@ fn current_levels() -> (usize, usize) {
     )
 }
 
-/// Event-level gate for a `DeferredDelete`. `stamp` and `current`
-/// are (loop level, scope level) pairs, compared by their sums as Qt's `loopLevel + scopeLevel`.
-/// Delivered when the stamp outranks the current levels, when it was posted at level zero and a
-/// level is active now, or, for the loop-exit flush, when the levels are equal.
+/// Level gate for `DeferredDelete`: compares `loop_level + scope_level` sums.
 fn deferred_delete_deliverable(
     stamp: (usize, usize),
     current: (usize, usize),
@@ -865,7 +771,7 @@ fn deferred_delete_deliverable(
         || (explicit_flush && stamp_sum == current_sum)
 }
 
-/// Whether a normal pump running now delivers `event`. Other events are always delivered.
+/// Returns whether `event` is deliverable by a normal pump at the current thread levels.
 fn deliverable_now(event: &Event) -> bool {
     match event.kind {
         EventKind::DeferredDelete {
@@ -876,13 +782,9 @@ fn deliverable_now(event: &Event) -> bool {
     }
 }
 
-/// Index of the next posted event this pump may deliver, among the first `insertion_offset`.
-///
-/// An event whose receiver is borrowed by a running callback stays queued in place. Qt has no such
-/// state (synchronous event delivery has no borrow check), and
-/// skipping in place keeps per-receiver order and lets `purge` still see the event. A gated
-/// `DeferredDelete` leaves the turn, as `remove_at` plus `insert_posted` did before. When nothing is
-/// deliverable, the turn ends with `insertion_offset = 0` and the events stay queued.
+/// Returns the index of the next deliverable event within the first `insertion_offset` entries.
+/// Events whose receiver is currently borrowed are skipped in place to preserve per-receiver
+/// ordering; gated `DeferredDelete` events are moved past `insertion_offset`.
 fn next_deliverable_index(q: &mut EventQueue, modal: bool) -> Option<usize> {
     let mut index = 0;
     while index < q.insertion_offset {
@@ -910,13 +812,12 @@ fn next_deliverable_index(q: &mut EventQueue, modal: bool) -> Option<usize> {
 
 static DEFERRED_DELETE_HOOK: std::sync::OnceLock<fn(ObjectId)> = std::sync::OnceLock::new();
 
-/// Installs the callback run after each delivered `DeferredDelete`. Widgets are not registered in
-/// the object registry, so they drop their parent link here instead of in `event()`.
+/// Installs a hook invoked after each completed `DeferredDelete` delivery.
 pub fn set_deferred_delete_hook(hook: fn(ObjectId)) {
     let _ = DEFERRED_DELETE_HOOK.set(hook);
 }
 
-/// Finishes one delivered `DeferredDelete`: destroys the receiver with its subtree and runs the hook.
+/// Destroys `receiver` and its subtree, then invokes the deferred-delete hook if installed.
 fn finish_deferred_delete(receiver: ObjectId) {
     crate::object::qobject::destroy_deferred(receiver);
     if let Some(hook) = DEFERRED_DELETE_HOOK.get() {
@@ -924,10 +825,8 @@ fn finish_deferred_delete(receiver: ObjectId) {
     }
 }
 
-/// Gives a posted event to its receiver's current thread when the receiver moved after the event
-/// was queued here. `move_receivers_to_thread` moves queued events itself, so this only catches
-/// events added through a direct `EventLoopHandle::post_event`. Returns the event when it is
-/// delivered on this thread.
+/// Forwards a posted event to its receiver's owning thread if the receiver moved threads after
+/// the event was queued.
 fn forward_to_owner(posted: PostedEvent) -> Option<PostedEvent> {
     if posted.receiver == ObjectId(0) {
         return Some(posted);
@@ -946,7 +845,7 @@ fn forward_to_owner(posted: PostedEvent) -> Option<PostedEvent> {
     }
 }
 
-/// Restores the thread's loop level on every exit path, including unwinding.
+/// RAII guard that increments the thread's loop level on entry and restores it on drop.
 struct LoopLevelGuard;
 
 impl LoopLevelGuard {
@@ -971,9 +870,6 @@ fn pump_posted_events(queue: &Arc<Mutex<EventQueue>>, modal: bool) -> (usize, Op
     let mut delivered_count = 0;
     let mut quit_code = None;
 
-    // `insertion_offset` counts this turn's undelivered events at the front of the queue. It
-    // shrinks as they leave, so a nested pump that drains them also ends the outer turn (Qt
-    // `start_offset`).
     loop {
         let posted = {
             let mut q = lock_unpoisoned(queue);
@@ -991,21 +887,12 @@ fn pump_posted_events(queue: &Arc<Mutex<EventQueue>>, modal: bool) -> (usize, Op
             continue;
         };
 
-        if let EventKind::Quit { exit_code } = event.kind {
-            // The application object's Quit is an event: it records nothing before delivery and
-            // exits only when accepted.
-            if !crate::application::is_application_object(receiver) {
-                quit_code = Some(exit_code);
-                // A posted Quit to another object ends the loop like quitting this event loop or
-                // thread event loop exit, which never emit `aboutToQuit`: only application exit
-                // does, and the application's own Quit reaches
-                // it through `deliver_application_quit`. A nested loop's quit must not use up
-                // the one emission of the real application quit.
-            }
+        if let EventKind::Quit { exit_code } = event.kind
+            && !crate::application::is_application_object(receiver)
+        {
+            quit_code = Some(exit_code);
         }
 
-        // Python/PySide6 reports a raising handler and keeps delivering later events; the panic
-        // hook logs it. The in-flight event is dropped, as Python drops it.
         if let EventKind::DeferredDelete { .. } = event.kind {
             deliver_deferred_delete(receiver, &mut event);
         } else {
