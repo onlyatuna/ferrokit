@@ -442,13 +442,13 @@ pub mod cocoa {
         }
     }
 
-    /// The `NSApplication` setup of Qt's the Cocoa integration constructor
-    /// : make the process a foreground application unless
-    /// `QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM` is set, and install the application
-    /// delegate, which activates the application once it has launched.
+    /// Initializes the shared `NSApplication`: promotes the process to a foreground application
+    /// unless `FERROKIT_MAC_DISABLE_FOREGROUND_TRANSFORM` or
+    /// `QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM` is set, and installs the application
+    /// delegate.
     #[cfg(target_os = "macos")]
     fn init_ns_application() {
-        use crate::objc_runtime::{ObjcMsg, Sel, objc_get_class, qcocoa_application_delegate};
+        use crate::objc_runtime::{ObjcMsg, Sel, ferrokit_application_delegate, objc_get_class};
         // SAFETY: `objc_get_class("NSApplication")` is the AppKit class object and
         // `sharedApplication` is a zero-argument class method returning an object, matching
         // `send_class_0`'s signature (AppKit is linked by this module's cocoa backend) [inferred].
@@ -458,18 +458,19 @@ pub mod cocoa {
                 Sel::register("sharedApplication"),
             )
         };
-        if std::env::var_os("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM")
-            .is_none_or(|value| value.is_empty())
+        let disabled = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+        if !disabled("FERROKIT_MAC_DISABLE_FOREGROUND_TRANSFORM")
+            && !disabled("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM")
         {
             transform_process_to_foreground_application(app);
         }
         // SAFETY: `app` is the NSApplication instance returned above; `setDelegate:` takes one
-        // object argument, which `qcocoa_application_delegate()` supplies, matching `send_id` [inferred].
+        // object argument, which `ferrokit_application_delegate()` supplies, matching `send_id` [inferred].
         unsafe {
             ObjcMsg::send_id(
                 app,
                 Sel::register("setDelegate:"),
-                qcocoa_application_delegate(),
+                ferrokit_application_delegate(),
             )
         };
     }

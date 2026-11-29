@@ -1915,10 +1915,10 @@ mod native {
         }
     }
 
-    /// The `NSWindow` subclass of every window that can take the keyboard focus: like Qt's
-    /// `FerrokitNSWindow` it says yes to `-canBecomeKeyWindow` and `-canBecomeMainWindow`, which a plain
-    /// borderless `NSWindow` (a frameless window) refuses.
-    pub fn qnswindow_class() -> Class {
+    /// The `NSWindow` subclass (`FerrokitNSWindow`) used for focus-capable windows: returns `YES`
+    /// from `-canBecomeKeyWindow` and `-canBecomeMainWindow` (which plain borderless `NSWindow`
+    /// instances refuse), and delivers `-windowShouldClose:` synchronously.
+    pub fn ferrokit_window_class() -> Class {
         // SAFETY: the closure runs once (LazyLock). `FerrokitNSWindow` is only allocated when absent;
         // `ns_window` is `NSWindow` (always present with AppKit linked), `name` is a
         // NUL-terminated `CString` alive for the call, and a nil `class` returns early before any
@@ -1954,8 +1954,8 @@ mod native {
                 );
             }
             // `-[NSWindow performClose:]` (the title bar's close button, Cmd+W) asks the window,
-            // or its delegate, `windowShouldClose:` before closing; like Qt's `FerrokitNSWindow` it
-            // delivers the close request synchronously.
+            // or its delegate, `windowShouldClose:` before closing; `FerrokitNSWindow` delivers
+            // the close request synchronously.
             let close_imp: objc2::runtime::Imp = std::mem::transmute::<
                 *const c_void,
                 objc2::runtime::Imp,
@@ -1974,6 +1974,6 @@ mod native {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use native::install_view_methods;
+pub use native::ferrokit_window_class;
 #[cfg(target_os = "macos")]
-pub use native::qnswindow_class;
+pub(crate) use native::install_view_methods;

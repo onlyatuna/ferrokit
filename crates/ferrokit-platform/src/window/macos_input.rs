@@ -24,7 +24,7 @@ use ferrokit_gui::geometry::primitives::{Point, Rect, Size};
 
 use crate::objc_runtime::appkit::{self, NS_NOT_FOUND, NSRange};
 use crate::objc_runtime::{CGFloat, CGPoint, CGRect, Id, NSUInteger, ObjcMsg, Sel};
-use crate::window::macos::{CocoaNativeEvent, qt_mac_primary_screen_height};
+use crate::window::macos::{CocoaNativeEvent, cocoa_primary_screen_height};
 use crate::window_system_interface::{
     KeyboardModifiers, MouseButton, PressedButtons, WheelDelta, WindowSystemEvent,
     WindowSystemEventHandler,
@@ -782,7 +782,7 @@ fn locate(view: Id, event: Id) -> Option<(CGPoint, Point)> {
             ObjcMsg::send_point_arg_return(window, sel("convertPointToScreen:"), in_window);
         // Cocoa's screen y grows upward from the primary screen's bottom edge.
         let global_x = screen.x.floor() as i32;
-        let global_y = (qt_mac_primary_screen_height() as CGFloat - screen.y).floor() as i32;
+        let global_y = (cocoa_primary_screen_height() as CGFloat - screen.y).floor() as i32;
         let local_int = local_point(local.x, local.y);
         Some((
             local,
