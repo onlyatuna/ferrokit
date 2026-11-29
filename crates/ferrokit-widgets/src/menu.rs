@@ -1884,14 +1884,9 @@ impl Menu {
         MenuOutcome::Handled
     }
 
-    /// True when the pointer moved from `from` to `pos` heading for the open submenu, i.e. `pos`
-    /// lies inside the wedge spanned by `from` and the submenu's near edge.
-    ///
-    /// Mirrors Qt's `QMenuSloppyState`: the submenu is not abandoned while the
-    /// pointer crosses neighbouring items on its way to it. The decision depends on the direction
-    /// of travel, so moving straight along the parent menu, or away from the submenu, selects the
-    /// item under the pointer as usual (a plain bounding rectangle would swallow every row that
-    /// lies within the submenu's vertical extent).
+    /// Returns `true` when the pointer moved from `from` to `pos` within the triangular
+    /// corridor toward the open submenu's near edge, keeping the submenu open while crossing
+    /// adjacent items diagonally.
     fn is_moving_towards_submenu(&self, from: Point, pos: Point) -> bool {
         let Some((idx, submenu)) = &self.open_submenu else {
             return false;
@@ -1903,26 +1898,24 @@ impl Menu {
         let Some(&item) = rects.get(*idx) else {
             return false;
         };
-        let sg = sub.base.geometry();
+        let sub_geom = sub.base.geometry();
 
-        // `side` is +1 when the submenu opens to the right, -1 when it opens to the left; all
-        // x distances below are measured towards the submenu.
-        // Qt uses the inclusive QRect::right (last pixel), i.e. exclusive right - 1.
-        let (side, edge_x) = if sg.x >= (item.right() - 1) - SUBMENU_OVERLAP - 4 {
-            (1i64, sg.x)
+        // +1 when the submenu opens to the right of the item, -1 when to the left.
+        let (dir, edge_x) = if sub_geom.x >= (item.right() - 1) - SUBMENU_OVERLAP - 4 {
+            (1i64, sub_geom.x)
         } else {
-            (-1i64, sg.x + sg.width)
+            (-1i64, sub_geom.x + sub_geom.width)
         };
-        let to_edge = side * (edge_x - from.x) as i64;
-        let dx = side * (pos.x - from.x) as i64;
-        if to_edge <= 0 || dx <= 0 {
+        let dist_x = dir * i64::from(edge_x - from.x);
+        let step_x = dir * i64::from(pos.x - from.x);
+        if dist_x <= 0 || step_x <= 0 {
             return false;
         }
-        let dy = (pos.y - from.y) as i64;
-        let top = (sg.y - from.y) as i64;
-        let bottom = (sg.y + sg.height - from.y) as i64;
-        // cross((to_edge, top), (dx, dy)) >= 0 && cross((dx, dy), (to_edge, bottom)) >= 0
-        to_edge * dy - top * dx >= 0 && dx * bottom - dy * to_edge >= 0
+        let step_y = i64::from(pos.y - from.y);
+        let min_y = i64::from(sub_geom.y - from.y);
+        let max_y = i64::from(sub_geom.y + sub_geom.height - from.y);
+        // Check that (step_x, step_y) lies between the rays to the submenu's top and bottom corners.
+        dist_x * step_y >= min_y * step_x && step_x * max_y >= step_y * dist_x
     }
 
     pub(crate) fn handle_mouse_move(&mut self, pos: Point) -> MenuOutcome {
@@ -1930,15 +1923,13 @@ impl Menu {
             self.last_mouse_pos = None;
             return outcome;
         }
-        // Parity with Qt QMenu::mouseMoveEvent:
-        // When mouse is inside this menu, clear active hover selection on open submenus
+        // Clear active hover selection on open submenus when the pointer is over the parent menu.
         if let Some((_, submenu)) = &self.open_submenu
             && let Ok(mut sub) = submenu.try_borrow_mut()
         {
             sub.set_active_index(None);
         }
-        // While the pointer travels diagonally towards the open submenu, keep the submenu and
-        // the active item (mirrors Qt's sloppyState). Any other move selects the item under it.
+        // Keep the open submenu alive while the pointer moves diagonally toward it.
         let from = self.last_mouse_pos.replace(pos);
         if from.is_some_and(|from| self.is_moving_towards_submenu(from, pos)) {
             return MenuOutcome::Handled;

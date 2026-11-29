@@ -376,7 +376,7 @@ pub fn style_changed_below(children: Vec<WidgetRef>) {
     }
 }
 
-/// Strongly typed `Qt::WidgetAttribute` matching Qt `qnamespace.h:300-439`.
+/// Strongly typed widget behavior and state attribute flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum WidgetAttribute {
@@ -817,8 +817,7 @@ pub trait Widget: QObject + 'static {
         self.widget_base().tool_tip_duration.set(msec);
     }
 
-    /// `Qt::WA_AlwaysShowToolTips` on a window widget: its widgets show tool tips even when the
-    /// window is not the active one (the widget application).
+    /// Whether widgets in this window show tooltips even when the window is inactive.
     fn always_show_tool_tips(&self) -> bool {
         self.widget_base().always_show_tool_tips.get()
     }
@@ -826,22 +825,22 @@ pub trait Widget: QObject + 'static {
         self.widget_base().always_show_tool_tips.set(on);
     }
 
-    /// the widget.
+    /// Returns whether `attr` is enabled on this widget.
     fn test_attribute(&self, attr: WidgetAttribute) -> bool {
         self.widget_base().test_attribute(attr)
     }
 
-    /// the widget.
+    /// Sets or clears `attr` on this widget.
     fn set_attribute(&self, attr: WidgetAttribute, on: bool) {
         self.widget_base().set_attribute(attr, on);
     }
 
-    /// the widget (`testAttribute(Qt::WA_AcceptDrops)`).
+    /// Returns whether this widget accepts drag-and-drop events.
     fn accept_drops(&self) -> bool {
         self.widget_base().accept_drops()
     }
 
-    /// the widget (`setAttribute(Qt::WA_AcceptDrops, on)`).
+    /// Sets whether this widget accepts drag-and-drop events.
     fn set_accept_drops(&self, on: bool) {
         self.widget_base().set_accept_drops(on);
     }
@@ -1474,10 +1473,10 @@ pub struct WidgetBase {
     pub(crate) accessible_description: RefCell<String>,
     /// widget internals: the cursor `set_cursor` stored (the widget).
     pub(crate) cursor: Cell<Option<CursorShape>>,
-    /// `Qt::WA_SetCursor`: the widget has a cursor of its own. Set by `set_cursor`; `unset_cursor`
-    /// clears it, except on a window, which keeps it and then shows the arrow
+    /// Explicit cursor attribute: set by `set_cursor` and cleared by `unset_cursor` (except on
+    /// windows, which keep it and fall back to the arrow cursor).
     pub(crate) cursor_attr: Cell<bool>,
-    /// `Qt::WA_AcceptDrops` (the widget / `setAcceptDrops`).
+    /// Whether this widget accepts drag-and-drop events.
     pub(crate) accept_drops: Cell<bool>,
 }
 
