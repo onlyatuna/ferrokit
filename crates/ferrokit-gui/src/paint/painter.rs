@@ -19,7 +19,7 @@ use crate::paint::text_blend::{
 use crate::text::document::TextDocument;
 use crate::text::font::Font;
 use crate::text::glyph_layout::{FontEngine, PositionedGlyph};
-use crate::text::line_items::{ItemContent, LineItems, TextOption, qfixed_from_real};
+use crate::text::line_items::{ItemContent, LineItems, TextOption, trunc_fixed_26_6};
 use crate::text::smoothing::{TextSmoothing, TrcLut, gamma_lut, text_smoothing};
 use std::sync::Arc;
 use tiny_skia::{
