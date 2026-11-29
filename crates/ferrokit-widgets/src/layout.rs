@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 use crate::layout_engine::{
-    ItemLimits, LAYOUT_SIZE_MAX, LayoutStruct, alignment_rect, distribute_multi_box, find_size,
-    init_empty_multi_box, item_expanding, item_has_height_for_width, item_height_for_width,
-    item_is_empty, item_minimum_size, item_set_geometry_with, item_size_hint, q_geom_calc,
-    q_max_exp_calc, setup_spacings,
+    ItemLimits, LAYOUT_SIZE_MAX, TrackConstraint, alignment_rect, compute_expanding_limit,
+    distribute_multi_box, find_size, init_empty_multi_box, item_expanding,
+    item_has_height_for_width, item_height_for_width, item_is_empty, item_minimum_size,
+    item_set_geometry_with, item_size_hint, setup_spacings, solve_track_distribution,
 };
 use crate::size_policy::Policy;
 use crate::widget::{EmptyWidget, Widget, WidgetRef};
@@ -731,7 +731,7 @@ impl Layout for BoxLayout {
         }
 
         self.ensure_geom();
-        // `q_geom_calc` writes positions into the chain, so the activation works on a copy; the
+        // `solve_track_distribution` writes positions into the chain, so the activation works on a copy; the
         // cached chain stays the metric input for the next geometry pass.
         let mut chain = self.geom_cache.borrow().as_ref().unwrap().chain.clone();
         let horz = self.direction == Direction::LeftToRight;
@@ -768,7 +768,7 @@ impl Layout for BoxLayout {
                 chain[i].minimum_size = height;
             }
         }
-        q_geom_calc(&mut chain, 0, n, pos, space, -1);
+        solve_track_distribution(&mut chain, 0, n, pos, space, -1);
 
         for (i, (item, data)) in self.items.iter().zip(&chain).enumerate() {
             let rect = if horz {
@@ -808,7 +808,7 @@ impl Layout for BoxLayout {
 /// What box layout internals computes.
 #[derive(Clone)]
 struct BoxGeom {
-    chain: Vec<LayoutStruct>,
+    chain: Vec<TrackConstraint>,
     /// Per item, what `item_set_geometry` bounds the item by (unused for spacers).
     limits: Vec<ItemLimits>,
     min: Size,
@@ -877,7 +877,7 @@ impl BoxLayout {
         if self.direction == Direction::LeftToRight {
             let mut chain = geom.chain.clone();
             let n = chain.len();
-            q_geom_calc(&mut chain, 0, n, 0, width, -1);
+            solve_track_distribution(&mut chain, 0, n, 0, width, -1);
             self.items
                 .iter()
                 .zip(&chain)
@@ -892,17 +892,17 @@ impl BoxLayout {
         }
     }
 
-    /// box layout internals: the chain handed to `q_geom_calc` and the layout's sizes.
+    /// box layout internals: the chain handed to `solve_track_distribution` and the layout's sizes.
     fn setup_geom(&self) -> BoxGeom {
         let horz = self.direction == Direction::LeftToRight;
-        // Along the layout the maximum sizes add up; across it they are folded by `q_max_exp_calc`.
+        // Along the layout the maximum sizes add up; across it they are folded by `compute_expanding_limit`.
         let mut max_main: i64 = 0;
         let mut max_cross: i32 = LAYOUT_SIZE_MAX;
         let (mut min_main, mut hint_main) = (0i32, 0i32);
         let (mut min_cross, mut hint_cross) = (0i32, 0i32);
         let (mut main_exp, mut cross_exp) = (false, false);
 
-        let mut chain = vec![LayoutStruct::default(); self.items.len()];
+        let mut chain = vec![TrackConstraint::default(); self.items.len()];
         let mut limits = Vec::with_capacity(self.items.len());
         let mut previous_non_empty: Option<usize> = None;
         let mut has_hfw = false;
@@ -990,7 +990,7 @@ impl BoxLayout {
             if !(empty && is_widget) {
                 // hidden widgets are ignored
                 let mut dummy = true;
-                q_max_exp_calc(
+                compute_expanding_limit(
                     &mut max_cross,
                     &mut cross_exp,
                     &mut dummy,
@@ -1085,8 +1085,8 @@ pub struct GridItem {
 
 #[derive(Clone)]
 struct GridGeom {
-    rows: Vec<LayoutStruct>,
-    cols: Vec<LayoutStruct>,
+    rows: Vec<TrackConstraint>,
+    cols: Vec<TrackConstraint>,
     limits: Vec<ItemLimits>,
     hint: Size,
     min: Size,
@@ -1395,7 +1395,7 @@ impl GridLayout {
     }
 
     /// Width of the columns an item spans, once `cols` holds their positions.
-    fn cell_width(cols: &[LayoutStruct], item: &GridItem) -> i32 {
+    fn cell_width(cols: &[TrackConstraint], item: &GridItem) -> i32 {
         let last = &cols[item.column + item.col_span - 1];
         last.pos + last.size - cols[item.column].pos
     }
@@ -1403,7 +1403,11 @@ impl GridLayout {
     /// grid layout internals and `recalcHFW` (816-877):
     /// the row chain once `cols` holds the column widths. Rows start at their minimum; each item
     /// raises the rows it covers to its height at its cell width.
-    fn hfw_rows(&self, base_rows: &[LayoutStruct], cols: &[LayoutStruct]) -> Vec<LayoutStruct> {
+    fn hfw_rows(
+        &self,
+        base_rows: &[TrackConstraint],
+        cols: &[TrackConstraint],
+    ) -> Vec<TrackConstraint> {
         let mut rows = base_rows.to_vec();
         for (i, row) in rows.iter_mut().enumerate() {
             let min = self.row_min_heights.get(i).copied().unwrap_or(0);
@@ -1647,7 +1651,7 @@ impl Layout for GridLayout {
         let inner = width - m.left - m.right;
         let mut cols = geom.cols.clone();
         let cc = cols.len();
-        q_geom_calc(&mut cols, 0, cc, 0, inner, -1);
+        solve_track_distribution(&mut cols, 0, cc, 0, inner, -1);
         let rows = self.hfw_rows(&geom.rows, &cols);
         find_size(&rows, &cols, |d| d.size_hint).height + m.top + m.bottom
     }
@@ -1663,7 +1667,7 @@ impl Layout for GridLayout {
         let inner = width - m.left - m.right;
         let mut cols = geom.cols.clone();
         let cc = cols.len();
-        q_geom_calc(&mut cols, 0, cc, 0, inner, -1);
+        solve_track_distribution(&mut cols, 0, cc, 0, inner, -1);
         let rows = self.hfw_rows(&geom.rows, &cols);
         find_size(&rows, &cols, |d| d.minimum_size).height + m.top + m.bottom
     }
@@ -1716,7 +1720,7 @@ impl Layout for GridLayout {
         self.needs_activation.set(false);
         self.ensure_geom();
         let placed = self.placed_rect();
-        // `q_geom_calc` writes positions into the chains, so the activation works on copies.
+        // `solve_track_distribution` writes positions into the chains, so the activation works on copies.
         let (base_rows, mut cols, has_hfw) = {
             let borrow = self.geom_cache.borrow();
             let g = borrow.as_ref().unwrap();
@@ -1731,7 +1735,7 @@ impl Layout for GridLayout {
         let y = placed.y + self.margins.top;
         let width = placed.width - self.margins.left - self.margins.right;
         let height = placed.height - self.margins.top - self.margins.bottom;
-        q_geom_calc(&mut cols, 0, cc, x, width, -1);
+        solve_track_distribution(&mut cols, 0, cc, x, width, -1);
         // grid layout internals lays the rows out from the height-for-width rows when
         // some item has height-for-width.
         let mut rows = if has_hfw {
@@ -1739,7 +1743,7 @@ impl Layout for GridLayout {
         } else {
             base_rows
         };
-        q_geom_calc(&mut rows, 0, rr, y, height, -1);
+        solve_track_distribution(&mut rows, 0, rr, y, height, -1);
         let rtl = GuiApplication::is_right_to_left();
 
         for (i, item) in self.items.iter().enumerate() {
@@ -1802,14 +1806,14 @@ pub(crate) fn relayout_child_after_resize(child: &WidgetRef, old_size: Size) {
 
 impl GridLayout {
     /// grid layout internals: the row and column chains of the current items.
-    fn setup_layout_data(&self) -> (Vec<LayoutStruct>, Vec<LayoutStruct>, Vec<ItemLimits>) {
+    fn setup_layout_data(&self) -> (Vec<TrackConstraint>, Vec<TrackConstraint>, Vec<ItemLimits>) {
         let rr = self.row_count();
         let cc = self.column_count();
         let stretch_of = |v: &[u32], i: usize| v.get(i).copied().unwrap_or(0) as i32;
         let min_of = |v: &[i32], i: usize| v.get(i).copied().unwrap_or(0);
 
-        let mut rows = vec![LayoutStruct::default(); rr];
-        let mut cols = vec![LayoutStruct::default(); cc];
+        let mut rows = vec![TrackConstraint::default(); rr];
+        let mut cols = vec![TrackConstraint::default(); cc];
         for (i, row) in rows.iter_mut().enumerate() {
             let (stretch, min) = (
                 stretch_of(&self.row_stretches, i),
@@ -1881,7 +1885,7 @@ impl GridLayout {
                     }
                     data.size_hint = data.size_hint.max(b.hint.height);
                     data.minimum_size = data.minimum_size.max(b.min.height);
-                    q_max_exp_calc(
+                    compute_expanding_limit(
                         &mut data.maximum_size,
                         &mut data.expansive,
                         &mut data.empty,
@@ -1903,7 +1907,7 @@ impl GridLayout {
                     }
                     data.size_hint = data.size_hint.max(b.hint.width);
                     data.minimum_size = data.minimum_size.max(b.min.width);
-                    q_max_exp_calc(
+                    compute_expanding_limit(
                         &mut data.maximum_size,
                         &mut data.expansive,
                         &mut data.empty,
