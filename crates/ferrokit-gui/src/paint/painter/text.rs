@@ -22,7 +22,7 @@ impl<'a> Painter<'a> {
         };
         let items = LineItems::new(text, font, &option);
         // The pen position is a `QFixed` in Qt, 1/64 px.
-        let x = qfixed_from_real(pos.x);
+        let x = trunc_fixed_26_6(pos.x);
         for (offset, item) in items.visual() {
             if let ItemContent::Glyphs { engines, glyphs } = &item.content {
                 self.draw_glyph_run(PointF::new(x + offset, pos.y), glyphs, engines, font);

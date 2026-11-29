@@ -1,92 +1,83 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! Who kerns a run, decided the way Qt 6.12 and its bundled HarfBuzz 14.5 decide it.
+//! Kerning source selection for shaped text runs based on OpenType layout tables and script rules.
 //!
-//! Qt cuts a string into script items (`QUnicodeTools::initScripts`) and shapes each with the
-//! script it found. HarfBuzz then picks the kerning source of that run in
-//! `hb_ot_shape_planner_t::compile` (`hb-ot-shape.cc`): the GPOS `kern` feature when the font's
-//! GPOS has one *under the run's script and language*, else a `kern` table, and only a shaper
-//! with `fallback_position` applies that table. A font such as Tahoma has a GPOS `kern` for
-//! Arabic only, so its Latin text is kerned from the `kern` table; a check that looks at every
-//! script of the font gets that wrong.
-//!
-//! The language: Qt hands HarfBuzz `QLocale().bcp47Name()`, which can select a language system
-//! (for instance `ZHT ` under `latn`) other than the default one. Shaping passes the system
-//! language to rustybuzz (`directwrite_catalog::system_language`), which picks the language
-//! system itself; only the check below for a GPOS `kern` reads the default language system, which
-//! differs from Qt's choice for a font whose language system for the locale has other features
-//! than its default one and a `kern` table besides (none measured).
+//! A text string is segmented into Unicode script runs, and each run is shaped with its resolved
+//! script. For kerning, the shaper uses GPOS `kern` under the run's selected script and language
+//! system (or `kerx` when present), falling back to a legacy `kern` table only when the script's
+//! shaper supports fallback positioning.
 
 use rustybuzz::ttf_parser::Tag;
 use rustybuzz::ttf_parser::opentype_layout::LayoutTable;
 use unicode_script::{Script, UnicodeScript};
 
-/// What HarfBuzz kerns a run with.
+/// Kerning source selected for a shaped run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KernSource {
-    /// The GPOS `kern` feature (or `kerx`, or anything else rustybuzz decides itself).
+    /// Handled by the shaper (via `kerx`, GPOS `kern`, or when no `kern` table exists).
     Shaper,
-    /// The font's `kern` table (`apply_kern`).
+    /// Legacy `kern` table applied after shaping.
     KernTable,
-    /// Nothing: the font has a `kern` table but the run's shaper does not apply it.
+    /// No kerning: a `kern` table exists, but the run's shaper does not apply fallback kerning.
     Nothing,
 }
 
-/// `script` as the script rustybuzz shapes with (`hb_qt_script_to_script`).
+/// Converts a Unicode `Script` to the corresponding `rustybuzz::Script` via its 4-byte ISO 15924 tag.
 pub(crate) fn buzz_script(script: Script) -> Option<rustybuzz::Script> {
     let tag: [u8; 4] = script.short_name().as_bytes().try_into().ok()?;
     rustybuzz::Script::from_iso15924_tag(Tag::from_bytes(&tag))
 }
 
-/// Qt's script items of `text` as `(byte offset, script)` (`QUnicodeTools::initScripts`).
+/// Splits `text` into `(byte_offset, Script)` runs.
 ///
-/// Characters of the Common, Inherited and Unknown scripts join the preceding item (leading ones
-/// take the script of the first real character), and a combining mark never starts an item.
-/// Qt tests the general category for the marks; the stand-in here is the line break class CM or
-/// the bidi class NSM, which only differ for a few format characters and for spacing marks of a
-/// script other than the one of their base.
+/// Neutral scripts (`Common`, `Inherited`, `Unknown`) remain in the current run; if the current run
+/// is still neutral, it adopts the first non-neutral script encountered. Combining marks never
+/// start a new run.
 pub(crate) fn script_items(text: &str) -> Vec<(usize, Script)> {
-    let neutral = |s: Script| matches!(s, Script::Common | Script::Inherited | Script::Unknown);
+    let is_neutral = |s: Script| matches!(s, Script::Common | Script::Inherited | Script::Unknown);
     let mut items = Vec::new();
-    let mut start = 0;
-    let mut script = Script::Common;
+    let mut run_start = 0;
+    let mut current = Script::Common;
+
     for (offset, ch) in text.char_indices() {
         let next = ch.script();
-        if next == script || neutral(next) {
+        if next == current || is_neutral(next) {
             continue;
         }
-        if neutral(script) {
-            script = next;
+        if is_neutral(current) {
+            current = next;
             continue;
         }
         if is_combining_mark(ch) {
             continue;
         }
-        items.push((start, script));
-        start = offset;
-        script = next;
+        items.push((run_start, current));
+        run_start = offset;
+        current = next;
     }
-    items.push((start, script));
+
+    items.push((run_start, current));
     items
 }
 
-/// The script items of `&paragraph[range]` as items of the whole paragraph (offsets from
-/// `range.start`): Qt itemizes the paragraph once (`QTextEngine::itemize`), so characters of no
-/// script at the start of a bidi run keep the script of the text before them.
+/// Returns the script runs covering `&paragraph[range]`, with byte offsets relative to
+/// `range.start`.
+///
+/// Itemizing the full paragraph ensures that leading neutral characters at `range.start` inherit
+/// the script of preceding text.
 pub(crate) fn script_items_in(
     paragraph: &str,
     range: std::ops::Range<usize>,
 ) -> Vec<(usize, Script)> {
     let items = script_items(paragraph);
-    // The item the piece starts in (there is always one at offset 0), then those starting in it.
     let first = items.partition_point(|&(start, _)| start <= range.start) - 1;
-    let mut pieces = vec![(0, items[first].1)];
-    pieces.extend(
+    let mut result = vec![(0, items[first].1)];
+    result.extend(
         items[first + 1..]
             .iter()
             .take_while(|&&(start, _)| start < range.end)
             .map(|&(start, script)| (start - range.start, script)),
     );
-    pieces
+    result
 }
 
 fn is_combining_mark(ch: char) -> bool {
@@ -94,12 +85,14 @@ fn is_combining_mark(ch: char) -> bool {
         || unicode_bidi::bidi_class(ch) == unicode_bidi::BidiClass::NSM
 }
 
-/// The OpenType script tags HarfBuzz tries for `script` (`hb_ot_all_tags_from_script`), in order.
+/// Returns the ordered list of OpenType script tags tried for `script` and the number of valid
+/// entries in the array.
 fn script_tags(script: Script) -> ([Tag; 3], usize) {
     let short = script.short_name().as_bytes();
     let mut tags = [Tag::from_bytes(b"DFLT"); 3];
     let mut count = 0;
-    let new_tag = match script {
+
+    let v2_tag = match script {
         Script::Bengali => Some(b"bng2"),
         Script::Devanagari => Some(b"dev2"),
         Script::Gujarati => Some(b"gjr2"),
@@ -112,18 +105,18 @@ fn script_tags(script: Script) -> ([Tag; 3], usize) {
         Script::Myanmar => Some(b"mym2"),
         _ => None,
     };
-    if let Some(new_tag) = new_tag {
-        // 'mym2' has no 'mym3'.
-        if new_tag != b"mym2" {
-            tags[count] = Tag::from_bytes(&[new_tag[0], new_tag[1], new_tag[2], b'3']);
+
+    if let Some(v2) = v2_tag {
+        // Indic scripts try v3 before v2; Myanmar uses only v2 before the legacy tag.
+        if v2 != b"mym2" {
+            tags[count] = Tag::from_bytes(&[v2[0], v2[1], v2[2], b'3']);
             count += 1;
         }
-        tags[count] = Tag::from_bytes(new_tag);
+        tags[count] = Tag::from_bytes(v2);
         count += 1;
     }
-    // The old tag: the ISO 15924 tag with the first letter lowercased, Hiragana and Katakana both
-    // 'kana', and the four tags that keep their trailing spaces.
-    let old = match script {
+
+    let legacy = match script {
         Script::Hiragana | Script::Katakana => *b"kana",
         Script::Lao => *b"lao ",
         Script::Yi => *b"yi  ",
@@ -131,13 +124,13 @@ fn script_tags(script: Script) -> ([Tag; 3], usize) {
         Script::Vai => *b"vai ",
         _ => [short[0].to_ascii_lowercase(), short[1], short[2], short[3]],
     };
-    tags[count] = Tag::from_bytes(&old);
+    tags[count] = Tag::from_bytes(&legacy);
     count += 1;
+
     (tags, count)
 }
 
-/// `hb_ot_layout_table_select_script`: the first of `tags` the table has, else `DFLT`, `dflt`,
-/// `latn`. The result is the script index and its tag.
+/// Selects the first matching script tag from `tags`, falling back to `DFLT`, `dflt`, and `latn`.
 fn select_script(table: Option<&LayoutTable>, tags: &[Tag]) -> Option<(u16, Tag)> {
     let table = table?;
     let fallbacks = [
@@ -150,11 +143,8 @@ fn select_script(table: Option<&LayoutTable>, tags: &[Tag]) -> Option<(u16, Tag)
         .find_map(|&tag| table.scripts.index(tag).map(|index| (index, tag)))
 }
 
-/// the glyph backend for the scripts that need OpenType layout (`scriptRequiresOpenType`:
-/// Syriac to Sinhala, Khmer and N'Ko): whether the font's GSUB table has the script under one of
-/// the tags HarfBuzz would shape it with (`hb_ot_layout_table_select_script` returning true, so
-/// not through `DFLT`, `dflt` or `latn`). A font with an AAT `mort` or `morx` table supports every
-/// script.
+/// Returns `true` if the font at `(data, face_index)` supports `script` via AAT (`mort`/`morx`) or
+/// an explicit OpenType GSUB script tag for `script`.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn font_supports_open_type_script(data: &[u8], face_index: u32, script: Script) -> bool {
     let Ok(face) = rustybuzz::ttf_parser::Face::parse(data, face_index) else {
@@ -175,9 +165,8 @@ pub(crate) fn font_supports_open_type_script(data: &[u8], face_index: u32, scrip
         .any(|&tag| gsub.scripts.index(tag).is_some())
 }
 
-/// Whether the GPOS table has a `kern` feature under the script HarfBuzz picks for `tags`, in the
-/// default language system (`hb_ot_layout_language_find_feature`: the required feature does not
-/// count, only the listed ones do).
+/// Returns `true` if the GPOS table defines a `kern` feature under the selected script and
+/// language system (`dflt` preferred over the default language system).
 fn gpos_has_kern(gpos: Option<&LayoutTable>, tags: &[Tag]) -> bool {
     let Some(gpos) = gpos else {
         return false;
@@ -188,8 +177,6 @@ fn gpos_has_kern(gpos: Option<&LayoutTable>, tags: &[Tag]) -> bool {
     let Some(script) = gpos.scripts.get(index) else {
         return false;
     };
-    // `hb_ot_layout_script_select_language`: a system tagged 'dflt' (a typo in many fonts) wins
-    // over the default language system.
     let system = script
         .languages
         .find(Tag::from_bytes(b"dflt"))
@@ -199,20 +186,18 @@ fn gpos_has_kern(gpos: Option<&LayoutTable>, tags: &[Tag]) -> bool {
         system
             .feature_indices
             .into_iter()
-            .any(|index| gpos.features.get(index).is_some_and(|f| f.tag == kern))
+            .any(|idx| gpos.features.get(idx).is_some_and(|f| f.tag == kern))
     })
 }
 
-/// Whether the shaper HarfBuzz picks for `script` has `fallback_position`, i.e. applies a `kern`
-/// table (`hb_ot_shaper_categorize`; `gsub_script` is the script it chose in the GSUB table).
-/// The Thai, Khmer, Indic, Myanmar and Universal Shaping Engine shapers do not.
+/// Returns `true` if the shaper selected for `(script, gsub_script)` applies a legacy `kern` table.
 fn shaper_applies_kern_table(script: Script, gsub_script: Option<Tag>) -> bool {
-    let default_font = |tags: &[&[u8; 4]]| {
+    let matches_any = |tags: &[&[u8; 4]]| {
         gsub_script.is_some_and(|tag| tags.iter().any(|t| tag == Tag::from_bytes(t)))
     };
     match script {
         Script::Thai | Script::Lao | Script::Khmer => false,
-        Script::Myanmar => default_font(&[b"DFLT", b"latn", b"mymr"]),
+        Script::Myanmar => matches_any(&[b"DFLT", b"latn", b"mymr"]),
         Script::Bengali
         | Script::Devanagari
         | Script::Gujarati
@@ -221,13 +206,13 @@ fn shaper_applies_kern_table(script: Script, gsub_script: Option<Tag>) -> bool {
         | Script::Malayalam
         | Script::Oriya
         | Script::Tamil
-        | Script::Telugu => default_font(&[b"DFLT", b"latn"]),
-        s if uses_universal_shaper(s) => default_font(&[b"DFLT", b"latn"]),
+        | Script::Telugu => matches_any(&[b"DFLT", b"latn"]),
+        s if uses_universal_shaper(s) => matches_any(&[b"DFLT", b"latn"]),
         _ => true,
     }
 }
 
-/// The scripts `hb_ot_shaper_categorize` sends to the Universal Shaping Engine.
+/// Returns `true` if `script` is routed to the Universal Shaping Engine.
 fn uses_universal_shaper(script: Script) -> bool {
     matches!(
         script.short_name(),
@@ -325,10 +310,9 @@ fn uses_universal_shaper(script: Script) -> bool {
     )
 }
 
-/// Which source kerns a run of `script` in `face` (`hb_ot_shape_planner_t::compile`).
+/// Determines which kerning source applies to a run of `script` in `face`.
 pub(crate) fn kern_source(face: &rustybuzz::Face, script: Script) -> KernSource {
     let tables = face.tables();
-    // A font with `kerx` is kerned through `kerx` or GPOS, never through `kern`.
     if tables.kerx.is_some() {
         return KernSource::Shaper;
     }
@@ -358,9 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn script_items_follow_qt_init_scripts() {
-        // Leading neutral characters take the script of the first real one, neutral ones stay
-        // with the item before them, and a combining mark never starts an item.
+    fn script_items_group_neutral_and_combining_marks() {
         assert_eq!(script_items("12 ab"), [(0, Script::Latin)]);
         assert_eq!(
             script_items("ab 12 \u{05d0}\u{05d1} 3"),
@@ -369,7 +351,7 @@ mod tests {
         assert_eq!(
             script_items("a\u{0483}\u{0300}b"),
             [(0, Script::Latin)],
-            "Cyrillic and inherited marks stay with their Latin base"
+            "combining marks stay with their base script run"
         );
         assert_eq!(
             script_items("日本語テキスト"),
@@ -379,7 +361,16 @@ mod tests {
     }
 
     #[test]
-    fn script_tags_follow_hb_ot_all_tags_from_script() {
+    fn script_items_in_inherits_preceding_context() {
+        let paragraph = "abc 123 \u{05d0}\u{05d1}";
+        assert_eq!(
+            script_items_in(paragraph, 4..paragraph.len()),
+            [(0, Script::Latin), (4, Script::Hebrew)]
+        );
+    }
+
+    #[test]
+    fn script_tags_follow_opentype_mappings() {
         assert_eq!(tags(Script::Latin), [*b"latn"]);
         assert_eq!(tags(Script::Arabic), [*b"arab"]);
         assert_eq!(tags(Script::Common), [*b"zyyy"]);
@@ -392,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn only_some_shapers_apply_a_kern_table() {
+    fn only_fallback_shapers_apply_kern_table() {
         let dflt = Some(Tag::from_bytes(b"DFLT"));
         let none = None;
         assert!(shaper_applies_kern_table(Script::Latin, none));
@@ -400,8 +391,6 @@ mod tests {
         assert!(shaper_applies_kern_table(Script::Arabic, none));
         assert!(!shaper_applies_kern_table(Script::Thai, dflt));
         assert!(!shaper_applies_kern_table(Script::Khmer, dflt));
-        // Indic, Myanmar and USE scripts use the default shaper only for a font made for
-        // 'DFLT'/'latn' (or 'mymr'); a font with no script at all gets the specific shaper.
         assert!(shaper_applies_kern_table(Script::Devanagari, dflt));
         assert!(!shaper_applies_kern_table(Script::Devanagari, none));
         assert!(!shaper_applies_kern_table(

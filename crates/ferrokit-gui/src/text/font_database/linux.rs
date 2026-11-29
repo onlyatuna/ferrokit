@@ -1,46 +1,28 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! The font database on Linux as Qt's `fontconfig catalog` makes it.
-//!
-//! The families are the registry [`Registry`] builds from what fontconfig lists (`FcFontList`), so a
-//! family name, a weight and a slant resolve to the font file Qt picks: the style nearest by weight,
-//! stretch and slant (font database matching), under the names fontconfig gives a font. A
-//! family that is not there is replaced by the first family `FcFontSort` lists for it
-//! (font database matching). The fallback fonts of text are those of each of its script
-//! items (`QFontEngineMulti`, `fallbacksForFamily` per script), tried in fontconfig's order and
-//! skipped when the font fontconfig matches to the family lacks the character
-//! (`QFontEngineMultiFontConfig::shouldLoadFontEngineForCharacter`).
-//!
-//! Without the fontconfig library the families are the fonts found in the font directories, there
-//! is no substitute for a missing family, and no fallback font.
+//! Linux font database backed by fontconfig catalog resolution and per-script fallback chains.
 
 use super::*;
 use crate::text::fontconfig_catalog::{Handle, Registry, Request, Slant};
 use crate::text::fontconfig_ffi::{self, RawFace};
+use rustybuzz::ttf_parser::{Face, PlatformId, Tag, name::Name};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-/// What `FcFontList` reports, read once: fontconfig keeps its own cache, and Qt lists the fonts
-/// once at start-up.
 fn system_fonts() -> Option<&'static [RawFace]> {
     static FONTS: LazyLock<Option<Vec<RawFace>>> = LazyLock::new(fontconfig_ffi::list_fonts);
     FONTS.as_deref()
 }
 
-/// The family a primary request resolved to (the glyph backend), which the
-/// fallback fonts of the text are listed for.
 #[derive(Clone)]
 struct ResolvedFamily {
     name: String,
     fixed_pitch: bool,
 }
 
-/// The state of the font database that only Linux has.
+/// Linux font catalog state and resolved-family tracking.
 pub(super) struct LinuxFonts {
     registry: Option<Registry>,
-    /// How many of the search paths are the fontconfig directories every user has: fontconfig
-    /// lists those, only the paths added later are read by the database itself.
     default_paths: usize,
-    /// The family each cached face request resolved to, by `FaceStyle::cache_key`.
     resolved: HashMap<String, ResolvedFamily>,
 }
 
@@ -53,15 +35,11 @@ impl LinuxFonts {
         }
     }
 
-    /// The registry has to be built again (a search path was added).
     pub(super) fn invalidate(&mut self) {
         self.registry = None;
         self.resolved.clear();
     }
 
-    /// The registry, built on first use: the fonts fontconfig lists, then those found in the
-    /// search paths added by the caller (registered after, so a font twice takes the later one);
-    /// without fontconfig, those found in every search path.
     pub(super) fn registry(&mut self, search_paths: &[PathBuf]) -> &mut Registry {
         let default_paths = self.default_paths;
         self.registry.get_or_insert_with(|| {
@@ -98,7 +76,6 @@ impl LinuxFonts {
         })
     }
 
-    /// Every registered font as a [`FontFamilyInfo`].
     pub(super) fn registered_faces(&mut self, search_paths: &[PathBuf]) -> Vec<FontFamilyInfo> {
         self.registry(search_paths)
             .fonts()
@@ -115,7 +92,7 @@ impl LinuxFonts {
     }
 }
 
-/// A font the registry resolved and the database opened.
+/// Resolved font face together with its backing bytes and canonical family metadata.
 pub(super) struct Found {
     raw: SharedFontData,
     face: SharedGlyphFace,
@@ -124,13 +101,11 @@ pub(super) struct Found {
 }
 
 impl Found {
-    /// The family of the registry the font belongs to.
     pub(super) fn family(&self) -> &str {
         &self.family
     }
 }
 
-/// The slant a face request asks for.
 fn slant_of(style: FaceStyle) -> Slant {
     match (style.italic, style.oblique) {
         (false, _) => Slant::Normal,
@@ -143,87 +118,89 @@ fn request_of(style: FaceStyle) -> Request<'static> {
     Request::new(style.weight, slant_of(style))
 }
 
-/// `FT_Face::style_name` as FreeType 2.13 sets it for an sfnt font (`sfnt_load_face` with
-/// `tt_face_get_name`), which Qt's FreeType engine makes its `fontDef.styleName`
-/// (FreeType glyph backend). With bit 8 of the OS/2 `fsSelection` set: the typographic
-/// subfamily (name 17), else the subfamily (2); without it: the WWS subfamily (22), else 17,
-/// else 2. Empty when the face has none of them.
-fn freetype_style_name(data: &[u8], index: u32) -> String {
-    use rustybuzz::ttf_parser::{Face, PlatformId, Tag};
+/// Extracts the style/subfamily name from sfnt `OS/2` and `name` tables.
+fn sfnt_style_name(data: &[u8], index: u32) -> String {
     let Ok(face) = Face::parse(data, index) else {
         return String::new();
     };
-    let names: Vec<_> = face.names().into_iter().collect();
-    // `tt_face_get_name`: an English Windows name (or the first Windows name when there is no
-    // English one), unless only a Macintosh name is English; then a Macintosh name, then a
-    // Unicode one. Bytes outside printable ASCII read as '?'.
-    let get = |id: u16| -> Option<String> {
-        let (mut apple_roman, mut apple_english, mut win, mut unicode) = (None, None, None, None);
-        let mut is_english = false;
-        for (n, rec) in names.iter().enumerate() {
-            if rec.name_id != id || rec.name.is_empty() {
-                continue;
-            }
-            match rec.platform_id {
-                PlatformId::Unicode | PlatformId::Iso => unicode = Some(n),
-                PlatformId::Macintosh => {
-                    if rec.language_id == 0 {
-                        apple_english = Some(n);
-                    } else if rec.encoding_id == 0 {
-                        apple_roman = Some(n);
-                    }
-                }
-                PlatformId::Windows => {
-                    if (win.is_none() || rec.language_id & 0x3ff == 0x009)
-                        && matches!(rec.encoding_id, 0 | 1 | 10)
-                    {
-                        is_english = rec.language_id & 0x3ff == 0x009;
-                        win = Some(n);
-                    }
-                }
-                PlatformId::Custom => {}
-            }
-        }
-        let apple = apple_english.or(apple_roman);
-        let ascii = |code: u32| match code {
-            32..=127 => char::from(code as u8),
-            _ => '?',
-        };
-        let utf16 = |bytes: &[u8]| -> String {
-            let (pairs, _) = bytes.as_chunks::<2>();
-            pairs
-                .iter()
-                .map(|&pair| u32::from(u16::from_be_bytes(pair)))
-                .take_while(|&code| code != 0)
-                .map(ascii)
-                .collect()
-        };
-        if let Some(n) = win.filter(|_| !(apple.is_some() && !is_english)) {
-            Some(utf16(names[n].name))
-        } else if let Some(n) = apple {
-            Some(
-                names[n]
-                    .name
-                    .iter()
-                    .take_while(|&&byte| byte != 0)
-                    .map(|&byte| ascii(u32::from(byte)))
-                    .collect(),
-            )
-        } else {
-            unicode.map(|n| utf16(names[n].name))
-        }
-    };
-    // OS/2 is read when it has at least the 78 bytes of version 0 (`tt_face_load_os2`).
     let wws_only = face
         .raw_face()
         .table(Tag::from_bytes(b"OS/2"))
         .filter(|os2| os2.len() >= 78)
         .is_some_and(|os2| u16::from_be_bytes([os2[62], os2[63]]) & 256 != 0);
     let order: &[u16] = if wws_only { &[17, 2] } else { &[22, 17, 2] };
-    order.iter().find_map(|&id| get(id)).unwrap_or_default()
+    let names: Vec<Name<'_>> = face.names().into_iter().collect();
+
+    for &name_id in order {
+        let mut apple_roman: Option<&Name<'_>> = None;
+        let mut apple_english: Option<&Name<'_>> = None;
+        let mut win: Option<&Name<'_>> = None;
+        let mut win_is_english = false;
+        let mut unicode: Option<&Name<'_>> = None;
+
+        for rec in &names {
+            if rec.name_id != name_id || rec.name.is_empty() {
+                continue;
+            }
+            match rec.platform_id {
+                PlatformId::Unicode | PlatformId::Iso => unicode = Some(rec),
+                PlatformId::Macintosh => {
+                    if rec.language_id == 0 {
+                        apple_english = Some(rec);
+                    } else if rec.encoding_id == 0 {
+                        apple_roman = Some(rec);
+                    }
+                }
+                PlatformId::Windows => {
+                    if (win.is_none() || rec.language_id & 0x3ff == 0x009)
+                        && matches!(rec.encoding_id, 0 | 1 | 10)
+                    {
+                        win_is_english = rec.language_id & 0x3ff == 0x009;
+                        win = Some(rec);
+                    }
+                }
+                PlatformId::Custom => {}
+            }
+        }
+
+        let apple = apple_english.or(apple_roman);
+        let chosen = if let Some(rec) = win.filter(|_| !(apple.is_some() && !win_is_english)) {
+            Some(rec)
+        } else if let Some(rec) = apple {
+            Some(rec)
+        } else {
+            unicode
+        };
+
+        if let Some(rec) = chosen {
+            return decode_sfnt_name(rec);
+        }
+    }
+    String::new()
 }
 
-/// Opens the font of a registered style, reading its file once.
+fn decode_sfnt_name(rec: &Name<'_>) -> String {
+    let ascii = |code: u32| match code {
+        32..=127 => char::from(code as u8),
+        _ => '?',
+    };
+    if rec.platform_id == PlatformId::Macintosh {
+        rec.name
+            .iter()
+            .take_while(|&&byte| byte != 0)
+            .map(|&byte| ascii(u32::from(byte)))
+            .collect()
+    } else {
+        let (pairs, _) = rec.name.as_chunks::<2>();
+        pairs
+            .iter()
+            .map(|&pair| u32::from(u16::from_be_bytes(pair)))
+            .take_while(|&code| code != 0)
+            .map(ascii)
+            .collect()
+    }
+}
+
 fn load_face(
     file_cache: &mut HashMap<PathBuf, SharedFontData>,
     handle: &Handle,
@@ -260,18 +237,13 @@ fn load_face(
     Some((shared, face))
 }
 
-/// One character of each script and of the symbol, arrow and emoji blocks that text mixes in:
-/// the text [`FontDatabase::resolve_font_engines`] lists fallback fonts for when it has none.
 const FULL_CHAIN_PROBE: &str = "Aa \u{3a9}\u{3c9} \u{42f}\u{44f} \u{531}\u{561} \u{5d0}\u{5d1} \u{639}\u{628} \u{710} \u{780} \u{928} \u{995} \u{b95} \u{c15} \u{d15} \u{dc3} \u{e01} \u{e81} \u{f40} \u{1000} \u{10d0} \u{1780} \u{3042}\u{30ab} \u{4e2d} \u{d55c} \u{a9}\u{20ac}\u{2192}\u{2211}\u{2605}\u{2713}\u{2665} \u{1F600}";
 
 impl FontDatabase {
-    /// The font of `family` the registry resolves a request of `style` to, opened.
     pub(super) fn resolve_registered(&mut self, family: &str, style: FaceStyle) -> Option<Found> {
         self.resolve_registered_named(family, style, "")
     }
 
-    /// [`resolve_registered`](Self::resolve_registered) for a request with a style name: the
-    /// style of that name, if the family has one, whatever its weight and slant.
     fn resolve_registered_named(
         &mut self,
         family: &str,
@@ -306,7 +278,6 @@ impl FontDatabase {
         loaded
     }
 
-    /// The font that replaces the missing `family` (its fonts first, none for an empty name).
     pub(super) fn resolve_substitute(
         &mut self,
         family: &str,
@@ -339,7 +310,6 @@ impl FontDatabase {
         loaded
     }
 
-    /// Caches a resolved font under the key of the request, with the family it came from.
     pub(super) fn store_resolved(&mut self, style_key: String, found: Found) -> SharedGlyphFace {
         self.cache
             .insert(style_key.clone(), Arc::clone(&found.face));
@@ -354,9 +324,6 @@ impl FontDatabase {
         found.face
     }
 
-    /// [`store_resolved`](Self::store_resolved) for a font that replaces a missing family: the face
-    /// is the one a request for the replacing family itself gets (Qt has one engine per font), so
-    /// it is shared with that entry, which this makes if it is not there yet.
     pub(super) fn store_substitute(
         &mut self,
         style_key: String,
@@ -379,15 +346,12 @@ impl FontDatabase {
         self.store_resolved(style_key, found)
     }
 
-    /// Makes the family a request resolved to also that of `to` (a list of families the first
-    /// loadable of which was used).
     pub(super) fn copy_resolved_family(&mut self, from: &str, to: String) {
         if let Some(resolved) = self.linux.resolved.get(from).cloned() {
             self.linux.resolved.insert(to, resolved);
         }
     }
 
-    /// The font of the family `family_key` for `style`, opened (no substitute).
     pub(super) fn find_and_load_font_file(
         &mut self,
         family_key: &str,
@@ -397,7 +361,6 @@ impl FontDatabase {
             .map(|found| (found.raw, found.face))
     }
 
-    /// the font database: the registry's families and the application fonts.
     pub(super) fn registry_families(&mut self) -> Vec<String> {
         let mut names: Vec<String> = self
             .linux
@@ -416,13 +379,10 @@ impl FontDatabase {
         names
     }
 
-    /// Whether the registry has a family answering to `family` (its name or an alias).
     pub(super) fn registry_has_family(&mut self, family: &str) -> bool {
         self.linux.registry(&self.search_paths).has_family(family)
     }
 
-    /// The family a request for `font` resolved to, and whether it is fixed pitch; the requested
-    /// family itself when it has not been resolved (a font from memory).
     fn primary_family(&self, font: &Font) -> (String, bool) {
         if font.font_data.is_none() {
             let key =
@@ -434,9 +394,6 @@ impl FontDatabase {
         (font.family.clone(), false)
     }
 
-    /// The family of `font` when it names a registered family with a font behind it (Qt's family
-    /// name match pass finds it), with whether it is fixed pitch; a font from memory counts as its
-    /// own family.
     fn exact_family(&mut self, font: &Font, style: FaceStyle) -> Option<(String, bool)> {
         if font.font_data.is_some() {
             return Some((font.family.clone(), false));
@@ -465,8 +422,6 @@ impl FontDatabase {
         })
     }
 
-    /// The first family named `name` (any family for "") with a font that opens and that `accept`s,
-    /// trying the best style of each matching family in font database matching's order.
     fn find_loadable(
         &mut self,
         name: &str,
@@ -498,20 +453,6 @@ impl FontDatabase {
         }
     }
 
-    /// The font a script item of `key` is shaped with (font database matching for the
-    /// script): the requested family when it exists and, for a script that needs OpenType layout,
-    /// supports the script; else the first family `fallbacksForFamily` lists for the script (then
-    /// the first family of the database) that does; for emoji, color fonts first and then the
-    /// requested family and the listed ones whatever they are; the box engine when nothing can
-    /// shape the item. Returns the engine's index in `engines`, its family and whether that is
-    /// fixed pitch.
-    ///
-    /// Qt's emoji pass also takes a listed family whose emoji engine an earlier request of the
-    /// same `QFontDef` left in the `QFontCache` (`findMatchingFallback` looks the cache up before
-    /// it requires a color font), so in one process its result depends on
-    /// what was drawn before and on the cache's cost and timer driven eviction
-    /// (`QFontCache::decreaseCache`). This is the result with that cache empty, as in a fresh
-    /// process.
     fn item_font(
         &mut self,
         engines: &mut Vec<FontEngine>,
@@ -565,15 +506,12 @@ impl FontDatabase {
             .linux
             .registry(&self.search_paths)
             .fallbacks_for_family(&font.family, slant, font.style_hint, key);
-        // The first font matching the script, for every script after Common.
         candidates.push(String::new());
         let accept = |found: &Found| supports(&found.raw, found.face.face_index());
         let mut chosen = candidates
             .iter()
             .find_map(|name| self.find_loadable(name, style, &request, &accept));
         if chosen.is_none() && emoji {
-            // No color font (`findFont`'s final pass): the requested
-            // family, then the listed ones, whatever they are.
             request.color = false;
             if exact {
                 candidates.insert(0, own.0.clone());
@@ -591,17 +529,12 @@ impl FontDatabase {
         }
     }
 
-    /// The box engine of `engines`, added when it is not there.
     fn box_engine(&mut self, engines: &mut Vec<FontEngine>) -> (usize, String, bool) {
         let face: SharedGlyphFace = Arc::new(crate::text::box_face::BoxFace);
         engines.push(FontEngine::new(face).with_raw_data(crate::text::box_face::shaping_font()));
         (engines.len() - 1, String::new(), false)
     }
 
-    /// Fonts for the script items of `text` as Qt chooses them (see the module documentation):
-    /// each script's item font and the fallbacks of the characters it lacks, listed per script,
-    /// loaded as far as the text needs them, appended to `engines`; the chain of each script is
-    /// kept in the primary engine ([`FontEngine::with_item_chains`]).
     pub(super) fn append_script_fallback_engines(
         &mut self,
         engines: &mut Vec<FontEngine>,
@@ -616,9 +549,6 @@ impl FontDatabase {
         let exact = self.exact_family(font, style);
         let own = exact.clone().unwrap_or_else(|| self.primary_family(font));
         let slant = slant_of(style);
-        // Per script key: the item font (index in `engines`, family, fixed pitch), the style name
-        // its FreeType face has, the fallback list of that family and the fallbacks found so far
-        // with their position in the list.
         struct Item {
             engine: usize,
             family: String,
@@ -628,13 +558,8 @@ impl FontDatabase {
         }
         let mut chains_of: HashMap<&'static str, Item> = HashMap::new();
         let mut misses: HashSet<(&'static str, char)> = HashSet::new();
-        // The fallback families loaded so far (by folded name and the style name asked for) and
-        // where their engine is in `engines`; `None` for one that cannot be loaded.
         let mut loaded: HashMap<(String, String), Option<usize>> = HashMap::new();
         let mut fixed_of: HashMap<&'static str, bool> = HashMap::new();
-        // font database matching: once a script's font is a
-        // symbol font, every script that has no font yet gets it too; a symbol font is not
-        // wrapped in a `QFontEngineMulti`, so its items have no fallback.
         let is_symbol = |engine: &FontEngine| {
             engine.raw_data.as_ref().is_some_and(|raw| {
                 crate::text::outline_face::OutlineFace::is_symbol_font(
@@ -662,14 +587,10 @@ impl FontDatabase {
                         symbol_everywhere = Some((engine, family.clone(), fixed));
                     }
                     fixed_of.insert(key, fixed);
-                    // `QFontEngineMulti::loadEngine` asks for each fallback family with the
-                    // `fontDef` of the item font, whose style name is that of its FreeType face
-                    // (FreeType glyph backend): `bestStyle` then takes the fallback family's style
-                    // of that name, whatever weight and slant were asked for.
                     let style_name = engines[engine]
                         .raw_data
                         .as_ref()
-                        .map(|raw| freetype_style_name(raw.as_slice(), engines[engine].face_index))
+                        .map(|raw| sfnt_style_name(raw.as_slice(), engines[engine].face_index))
                         .unwrap_or_default();
                     chains_of.insert(
                         key,
@@ -692,8 +613,6 @@ impl FontDatabase {
                 {
                     continue;
                 }
-                // font database matching: a fixed pitch family asks for a typewriter
-                // font.
                 let hint = if font.style_hint == StyleHint::AnyStyle && fixed_of[key] {
                     StyleHint::TypeWriter
                 } else {
@@ -750,9 +669,6 @@ impl FontDatabase {
         engines[0] = engines[0].clone().with_item_chains(chains);
     }
 
-    /// The index in `engines` of the engine for the family `name` asked for with `style` and
-    /// `style_name` (`QFontEngineMulti::loadEngine`), loading and appending it when it is not
-    /// there.
     fn fallback_engine_index(
         &mut self,
         engines: &mut Vec<FontEngine>,
@@ -773,7 +689,6 @@ impl FontDatabase {
                 &[],
             );
             if named.is_some() && named != registry.find(name, "", &request, &[]) {
-                // The style name picks another face than weight and slant do: cached apart.
                 let key = format!(
                     "{}\u{1}{style_name}",
                     style.cache_key(&name.to_ascii_lowercase(), StyleHint::AnyStyle)
@@ -812,7 +727,6 @@ impl FontDatabase {
             .then(|| engines.len() - 1)
     }
 
-    /// The engines a font gets when there is no text to list the fallback fonts of.
     pub(super) fn append_probe_fallback_engines(
         &mut self,
         engines: &mut Vec<FontEngine>,
