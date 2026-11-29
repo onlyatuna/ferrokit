@@ -22,7 +22,7 @@ pub fn owner_layout_margin(has_parent: bool) -> i32 {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct LayoutStruct {
+pub struct TrackConstraint {
     pub stretch: i32,
     pub size_hint: i32,
     pub maximum_size: i32,
@@ -34,7 +34,7 @@ pub struct LayoutStruct {
     pub size: i32,
 }
 
-impl LayoutStruct {
+impl TrackConstraint {
     pub fn init(&mut self, stretch: i32, min_size: i32) {
         self.stretch = stretch;
         self.minimum_size = min_size;
@@ -62,7 +62,7 @@ impl LayoutStruct {
     }
 }
 
-pub fn q_max_exp_calc(
+pub fn compute_expanding_limit(
     max: &mut i32,
     exp: &mut bool,
     empty: &mut bool,
@@ -83,8 +83,8 @@ pub fn q_max_exp_calc(
     *empty = *empty && box_empty;
 }
 
-pub fn q_geom_calc(
-    chain: &mut [LayoutStruct],
+pub fn solve_track_distribution(
+    chain: &mut [TrackConstraint],
     start: usize,
     count: usize,
     pos: i32,
@@ -730,11 +730,11 @@ pub fn item_set_geometry_with(
 }
 
 pub fn find_size(
-    rows: &[LayoutStruct],
-    cols: &[LayoutStruct],
-    field: impl Fn(&LayoutStruct) -> i32,
+    rows: &[TrackConstraint],
+    cols: &[TrackConstraint],
+    field: impl Fn(&TrackConstraint) -> i32,
 ) -> Size {
-    let sum_axis = |tracks: &[LayoutStruct]| -> i32 {
+    let sum_axis = |tracks: &[TrackConstraint]| -> i32 {
         let total: i64 = tracks
             .iter()
             .map(|t| field(t) as i64 + t.spacing as i64)
@@ -744,7 +744,7 @@ pub fn find_size(
     Size::new(sum_axis(cols), sum_axis(rows))
 }
 
-pub fn init_empty_multi_box(chain: &mut [LayoutStruct], start: usize, end: usize) {
+pub fn init_empty_multi_box(chain: &mut [TrackConstraint], start: usize, end: usize) {
     for item in &mut chain[start..=end] {
         if item.empty && item.maximum_size == 0 {
             item.maximum_size = WIDGET_SIZE_MAX;
@@ -754,7 +754,7 @@ pub fn init_empty_multi_box(chain: &mut [LayoutStruct], start: usize, end: usize
 }
 
 pub fn distribute_multi_box(
-    chain: &mut [LayoutStruct],
+    chain: &mut [TrackConstraint],
     start: usize,
     end: usize,
     min_size: i32,
@@ -785,7 +785,7 @@ pub fn distribute_multi_box(
     max_total = max_total.saturating_add(sum_spacing);
 
     if max_total < min_size {
-        q_geom_calc(chain, start, count, 0, min_size, -1);
+        solve_track_distribution(chain, start, count, 0, min_size, -1);
         for i in start..=end {
             let item_start = if i == start { 0 } else { chain[i].pos };
             let item_end = if i == end {
@@ -798,14 +798,14 @@ pub fn distribute_multi_box(
             chain[i].maximum_size = chain[i].maximum_size.max(absorbed);
         }
     } else if min_total < min_size {
-        q_geom_calc(chain, start, count, 0, min_size, -1);
+        solve_track_distribution(chain, start, count, 0, min_size, -1);
         for item in &mut chain[start..=end] {
             item.minimum_size = item.minimum_size.max(item.size);
         }
     }
 
     if pref_total < size_hint {
-        q_geom_calc(chain, start, count, 0, size_hint, -1);
+        solve_track_distribution(chain, start, count, 0, size_hint, -1);
         for item in &mut chain[start..=end] {
             item.size_hint = item.size_hint.max(item.size);
         }
@@ -813,7 +813,7 @@ pub fn distribute_multi_box(
 }
 
 pub fn setup_spacings(
-    chain: &mut [LayoutStruct],
+    chain: &mut [TrackConstraint],
     grid: &[Option<usize>],
     cc: usize,
     fixed_spacing: i32,

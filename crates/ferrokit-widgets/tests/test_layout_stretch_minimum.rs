@@ -2,10 +2,10 @@
 //! `qGeomCalc` (`qlayoutengine.cpp`) on equal-stretch chains, the shape of a `QGridLayout` whose
 //! columns all have stretch 1: each entry's smart size hint is its minimum, an entry that needs
 //! more than its share keeps its minimum and the others share the rest.
-use ferrokit_widgets::layout_engine::{LAYOUT_SIZE_MAX, LayoutStruct, q_geom_calc};
+use ferrokit_widgets::layout_engine::{LAYOUT_SIZE_MAX, TrackConstraint, solve_track_distribution};
 
-fn stretch_column(min: i32) -> LayoutStruct {
-    let mut data = LayoutStruct::default();
+fn stretch_column(min: i32) -> TrackConstraint {
+    let mut data = TrackConstraint::default();
     data.init(1, min);
     data.empty = false;
     data.expansive = true;
@@ -13,9 +13,9 @@ fn stretch_column(min: i32) -> LayoutStruct {
 }
 
 fn sizes(mins: &[i32], space: i32) -> Vec<i32> {
-    let mut chain: Vec<LayoutStruct> = mins.iter().map(|&m| stretch_column(m)).collect();
+    let mut chain: Vec<TrackConstraint> = mins.iter().map(|&m| stretch_column(m)).collect();
     let n = chain.len();
-    q_geom_calc(&mut chain, 0, n, 0, space, 0);
+    solve_track_distribution(&mut chain, 0, n, 0, space, 0);
     chain.iter().map(|d| d.size).collect()
 }
 
@@ -53,7 +53,7 @@ fn minimums_that_sum_to_the_space_leave_no_spare_pixels() {
 fn spare_pixels_go_to_the_start_and_end_spacers_of_an_empty_chain() {
     // A packed header row: [spacer][18 icon][5][86 name][spacer] in 110 px puts the spare pixel in
     // the left spacer (PySide6: icon x 1, name x 24).
-    let mut chain = vec![LayoutStruct::default(); 4];
+    let mut chain = vec![TrackConstraint::default(); 4];
     chain[0].init(1, 0);
     chain[0].expansive = true;
     for (i, (hint, spacing)) in [(18, 5), (86, 0)].into_iter().enumerate() {
@@ -65,6 +65,6 @@ fn spare_pixels_go_to_the_start_and_end_spacers_of_an_empty_chain() {
     chain[3].init(1, 0);
     chain[3].expansive = true;
     chain[0].maximum_size = LAYOUT_SIZE_MAX;
-    q_geom_calc(&mut chain, 0, 4, 0, 110, -1);
+    solve_track_distribution(&mut chain, 0, 4, 0, 110, -1);
     assert_eq!((chain[1].pos, chain[2].pos), (1, 24));
 }
