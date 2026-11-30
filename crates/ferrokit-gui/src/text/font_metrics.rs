@@ -5,15 +5,17 @@ use crate::text::glyph_face::LineMetrics;
 use crate::text::line_items::{LineItems, TextOption};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
-/// Identity of a shaped-width query: everything `horizontal_advance_exact` depends on.
+/// Cache key for shaped horizontal-advance queries, capturing every font attribute that affects
+/// glyph shaping.
 struct AdvanceKey {
     text: String,
     family: String,
     size_bits: u32,
     weight: FontWeight,
     style: FontStyle,
-    /// `(tag value, feature value)` of every feature set, in tag order.
+    /// `(tag_value, feature_value)` pairs in tag order.
     features: Vec<(u32, u32)>,
     letter_spacing_bits: u32,
     hinting_preference: HintingPreference,
@@ -41,7 +43,7 @@ impl AdvanceKey {
             .map(|(tag, value)| (tag.value(), *value))
     }
 
-    /// Whether this key is the query `(text, font)`, compared without building a key.
+    /// Returns `true` if this key matches `(text, font)` without allocating.
     fn is(&self, text: &str, font: &Font) -> bool {
         self.text == text
             && self.family == font.family
@@ -54,36 +56,35 @@ impl AdvanceKey {
             && self.style_hint == font.style_hint
     }
 
-    /// Hash of the query `(text, font)` from borrowed data, so a cache hit allocates nothing.
+    /// Computes a hash of `(text, font)` from borrowed slices so cache hits do not allocate.
     fn hash_of(text: &str, font: &Font) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        text.hash(&mut h);
-        font.family.hash(&mut h);
-        font.size.to_bits().hash(&mut h);
-        font.weight.hash(&mut h);
-        font.style.hash(&mut h);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        font.family.hash(&mut hasher);
+        font.size.to_bits().hash(&mut hasher);
+        font.weight.hash(&mut hasher);
+        font.style.hash(&mut hasher);
         for feature in Self::features_of(font) {
-            feature.hash(&mut h);
+            feature.hash(&mut hasher);
         }
-        font.letter_spacing.to_bits().hash(&mut h);
-        font.hinting_preference.hash(&mut h);
-        font.style_hint.hash(&mut h);
-        h.finish()
+        font.letter_spacing.to_bits().hash(&mut hasher);
+        font.hinting_preference.hash(&mut hasher);
+        font.style_hint.hash(&mut hasher);
+        hasher.finish()
     }
 }
 
 struct AdvanceCache {
     generation: u64,
-    /// Entries by [`AdvanceKey::hash_of`]; a bucket holds the keys that share a hash.
+    /// Buckets indexed by [`AdvanceKey::hash_of`].
     map: HashMap<u64, Vec<(AdvanceKey, f32)>>,
-    /// Number of entries over all buckets.
+    /// Total number of cached entries across all buckets.
     len: usize,
 }
 
-/// Upper bound on cached strings; the cache is simply cleared when it is exceeded.
+/// Maximum number of cached advance entries per thread before clearing.
 const ADVANCE_CACHE_MAX: usize = 4096;
-/// Upper bound on cached line-metrics entries per thread.
+/// Maximum number of cached line-metrics entries per thread before clearing.
 const LINE_CACHE_MAX: usize = 512;
 
 thread_local! {
@@ -92,16 +93,19 @@ thread_local! {
         map: HashMap::new(),
         len: 0,
     });
-    static LINE_CACHE: RefCell<LineCache> =
-        RefCell::new(LineCache { generation: 0, map: HashMap::new() });
+    static LINE_CACHE: RefCell<LineCache> = RefCell::new(LineCache {
+        generation: 0,
+        map: HashMap::new(),
+    });
 }
 
-/// round-half-away-from-zero of a value: halves round up (`QFixed::toInt`), also for negative leadings.
-fn q_round(value: f32) -> f32 {
+/// Rounds a value to the nearest integer with halves rounding toward positive infinity
+/// (matching 26.6 fixed-point integer rounding, including for negative leadings).
+fn round_half_up(value: f32) -> f32 {
     (value + 0.5).floor()
 }
 
-/// Identity of a line-metrics query.
+/// Cache key for per-face line-metrics queries.
 #[derive(Debug, Hash, PartialEq, Eq)]
 struct LineKey {
     family: String,
@@ -116,22 +120,22 @@ struct LineCache {
     map: HashMap<LineKey, (Option<LineMetrics>, Option<f32>)>,
 }
 
-/// Font metrics engine (`QFontMetrics` / `QFontMetricsF` equivalent).
+/// Font metrics engine providing whole-pixel and sub-pixel (26.6 fixed-point) measurements.
 ///
-/// Used for text layout, centering, bounding box measurement, and eliding.
+/// Used for text layout, vertical centering, bounding-box calculation, and text elision.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FontMetrics {
-    /// `QFontMetrics::ascent`: baseline to the top of a line, whole pixels.
+    /// Distance from baseline to the top of a line, in whole pixels.
     pub ascent: f32,
-    /// `QFontMetrics::descent`: baseline to the bottom of a line, whole pixels.
+    /// Distance from baseline to the bottom of a line, in whole pixels.
     pub descent: f32,
-    /// `QFontMetrics::leading`, the inter-line spacing the font asks for.
+    /// Inter-line leading spacing requested by the font, in whole pixels.
     pub line_gap: f32,
-    /// `QFontMetrics::height` = `ascent + descent` ([`from_font`](Self::from_font)); with
-    /// [`new`](Self::new), which has no engine to ask, it also holds the `line_gap`.
+    /// Line height: `ascent + descent` when derived via [`from_font`](Self::from_font), or
+    /// `ascent + descent + line_gap` when constructed via [`new`](Self::new).
     pub height: f32,
-    /// `QFontMetricsF::averageCharWidth`: the engine's own 26.6 value
-    /// ([`rounded_average_char_width`](Self::rounded_average_char_width) is `QFontMetrics`'s).
+    /// Engine average character width in 26.6 sub-pixel precision (see
+    /// [`rounded_average_char_width`](Self::rounded_average_char_width) for the whole-pixel value).
     pub average_char_width: f32,
 }
 
@@ -148,18 +152,16 @@ impl FontMetrics {
         }
     }
 
-    /// Derives the metrics of `font` as `QFontMetrics` reports them.
+    /// Derives whole-pixel and sub-pixel font metrics for `font`.
     ///
-    /// The face the font resolves to (its in-memory data, else the installed family) gives the
-    /// numbers, read from the font's tables the way Qt's engine does:
-    /// [`GlyphFace::line_metrics`] and [`GlyphFace::average_char_width`]. `ascent`, `descent` and
-    /// `line_gap` (`leading`) are those engine values rounded to whole pixels (round-half-away-from-zero) and
-    /// `height` is `ascent + descent`, which `QFontMetrics::height` is (`line_gap` is not part of
-    /// it; `QFontMetrics::lineSpacing` is [`line_spacing`](Self::line_spacing)). Only a font for
-    /// which no face resolves (both the requested family and its platform style-hint substitute,
-    /// e.g. Tahoma on Windows, fontconfig fallback on Linux, or CoreText / style-hint table on macOS,
-    /// are missing from the system, or `size <= 0.0`) has made-up numbers (0.8, 0.2 and 0.1 of the
-    /// size, 0.6 for the average character width), since there is nothing to measure.
+    /// Resolves the primary face (in-memory font data or installed system family / platform
+    /// style-hint fallback such as Tahoma on Windows, fontconfig on Linux, or CoreText on macOS)
+    /// and reads [`GlyphFace::line_metrics`] and [`GlyphFace::average_char_width`].
+    /// `ascent`, `descent`, and `line_gap` are rounded to whole pixels (halves toward +infinity),
+    /// and `height` is `ascent + descent` (excluding `line_gap`, which is included by
+    /// [`line_spacing`](Self::line_spacing)). If no face resolves or `size <= 0.0`, synthetic
+    /// proportions (`0.8 * size`, `0.2 * size`, `0.1 * size`, `0.6 * size`) are returned.
+    ///
     /// [`GlyphFace::line_metrics`]: crate::text::glyph_face::GlyphFace::line_metrics
     /// [`GlyphFace::average_char_width`]: crate::text::glyph_face::GlyphFace::average_char_width
     pub fn from_font(font: &Font) -> Self {
@@ -168,11 +170,12 @@ impl FontMetrics {
         let average_char_width = average.unwrap_or(size * 0.6);
         if let Some(line) = line {
             let engine = Self::engine_line_metrics(line, font);
-            let (ascent, descent) = (q_round(engine.ascent), q_round(engine.descent));
+            let ascent = round_half_up(engine.ascent);
+            let descent = round_half_up(engine.descent);
             return Self {
                 ascent,
                 descent,
-                line_gap: q_round(engine.leading),
+                line_gap: round_half_up(engine.leading),
                 height: ascent + descent,
                 average_char_width,
             };
@@ -183,21 +186,20 @@ impl FontMetrics {
         Self::new(ascent, descent, line_gap, average_char_width)
     }
 
-    /// `QFontMetrics::lineSpacing`: `ascent + descent + leading`, each rounded.
+    /// Total line-to-line spacing: `ascent + descent + line_gap`, each rounded to whole pixels.
     #[inline]
     pub fn line_spacing(&self) -> f32 {
         self.ascent + self.descent + self.line_gap
     }
 
-    /// `QFontMetrics::averageCharWidth`, the engine's width rounded to a whole pixel.
+    /// Average character width rounded to a whole pixel.
     #[inline]
     pub fn rounded_average_char_width(&self) -> f32 {
-        q_round(self.average_char_width)
+        round_half_up(self.average_char_width)
     }
 
-    /// `QFontMetricsF::capHeight`: the face's OS/2 cap height as Qt's Windows engines report it,
-    /// truncated to 26.6 fixed point (`DESIGN_TO_LOGICAL` / `QFixed` division). `None` when the
-    /// font cannot be resolved.
+    /// OS/2 cap height truncated to 26.6 fixed-point precision, or `None` if the font cannot be
+    /// resolved from the system database (or carries in-memory data / non-positive size).
     pub fn cap_height(font: &Font) -> Option<f32> {
         if font.font_data.is_some() || font.size <= 0.0 {
             return None;
@@ -206,12 +208,11 @@ impl FontMetrics {
         Some((cap * 64.0).floor() / 64.0)
     }
 
-    /// Height of one line of text as Qt's text layout measures it (`QFontMetrics::boundingRect`,
-    /// hence `QLabel::sizeHint`), before the final `ceil`: the engine's ascent plus its descent,
-    /// which are 26.6 values (a 12.5 + 3.5 line is 16 px) where the engine has sub-pixel positions
-    /// and whole pixels where it has not. `QFontMetrics::height` rounds the two separately (13 + 4
-    /// = 17 px for that line), so it can be taller; Microsoft JhengHei UI at 15px under Qt's
-    /// DirectWrite engine is 15.234375 + 3.8125 = 19.046875, a 20px line against `height()`'s 19.
+    /// Unrounded single-line layout height (`engine.ascent + engine.descent`) in 26.6 sub-pixel
+    /// units when the backend supports sub-pixel positioning, or whole pixels otherwise.
+    ///
+    /// Because `ascent` and `descent` are summed before ceiling rather than rounded individually,
+    /// this can differ by 1 px from [`FontMetrics::height`].
     pub fn layout_height(font: &Font) -> f32 {
         match Self::face_metrics(font).0 {
             Some(line) => {
@@ -222,41 +223,35 @@ impl FontMetrics {
         }
     }
 
-    /// The height of a line of text in `font` ([`layout_height`](Self::layout_height) rounded up).
+    /// Single-line layout height ([`layout_height`](Self::layout_height)) rounded up with `ceil`.
     pub fn line_height(font: &Font) -> f32 {
         Self::layout_height(font).ceil()
     }
 
-    /// `QFontMetricsF::ascent`, `descent` and `leading` of `font`: the engine's own 26.6 values
-    /// (`None` for a font no face resolves for).
+    /// Sub-pixel (26.6) engine `ascent`, `descent`, and `leading` for `font`, or `None` if no face
+    /// resolves.
     pub fn engine_metrics(font: &Font) -> Option<LineMetrics> {
         Self::face_metrics(font)
             .0
             .map(|line| Self::engine_line_metrics(line, font))
     }
 
-    /// `QFontMetricsF::leading`: the engine's own value, a 26.6 number where it has sub-pixel
-    /// positions and a whole one otherwise (negative when rounding the ascent and descent took
-    /// more than rounding the whole line, as for 12.5 + 3.5), 0 for a font no face resolves for.
+    /// Sub-pixel (26.6) engine leading for `font`, or `0.0` if no face resolves.
     pub fn layout_leading(font: &Font) -> f32 {
         Self::face_metrics(font)
             .0
             .map_or(0.0, |line| Self::engine_line_metrics(line, font).leading)
     }
 
-    /// The distance from one line of a plain text to the next, as the helper stacks them
-    /// (what `QLabel` and `QFontMetrics::boundingRect` lay a text out
-    /// by): the leading is added between lines and the top of each line rounded up
-    /// (`height = qCeil(height + leading)`), so a text of `n` lines is
-    /// `(n - 1) * line_pitch + line_height` tall.
+    /// Baseline-to-baseline pitch between consecutive lines:
+    /// `(layout_height + layout_leading).ceil()`, so `n` lines span
+    /// `(n - 1) * line_pitch + line_height`.
     pub fn line_pitch(font: &Font) -> f32 {
         (Self::layout_height(font) + Self::layout_leading(font)).ceil()
     }
 
-    /// Ascent and descent, in pixels, of one line of `text` when it uses fallback font engines,
-    /// else `None` (the line is the primary font's own). Takes the largest ascent and largest
-    /// descent across the engines used by the line's text items, including fallback engines. The
-    /// values are the engines' own, as [`layout_height`](Self::layout_height) takes them.
+    /// Returns the maximum `(ascent, descent)` across all font engines used by `text` when
+    /// fallback engines are involved, or `None` if only the primary engine is used.
     pub fn fallback_line_metrics(font: &Font, text: &str) -> Option<(f32, f32)> {
         if font.font_data.is_some() || font.size <= 0.0 || text.is_empty() {
             return None;
@@ -271,7 +266,6 @@ impl FontMetrics {
         }
         let (mut ascent, mut descent) = (0.0f32, 0.0f32);
         for run in &runs {
-            // A face with no metrics does not enter the stacking; the others still do.
             let Some(line) = engines[run.engine_index].face.line_metrics(font.size) else {
                 continue;
             };
@@ -282,8 +276,8 @@ impl FontMetrics {
         Some((ascent, descent))
     }
 
-    /// [`layout_height`](Self::layout_height) of one line of `text`, with fallback engines
-    /// ([`fallback_line_metrics`](Self::fallback_line_metrics)).
+    /// Single-line [`layout_height`](Self::layout_height) for `text`, incorporating any fallback
+    /// font engines via [`fallback_line_metrics`](Self::fallback_line_metrics).
     pub fn layout_height_for_text(font: &Font, text: &str) -> f32 {
         match Self::fallback_line_metrics(font, text) {
             Some((ascent, descent)) => ascent + descent,
@@ -291,9 +285,8 @@ impl FontMetrics {
         }
     }
 
-    /// What the face `font` resolves to says about it: its line metrics and average character
-    /// width. System fonts are remembered per family, size, weight and style (until the font set
-    /// changes); in-memory fonts are not (their identity is not part of the key).
+    /// Resolves and caches `(line_metrics, average_char_width)` for system fonts; in-memory fonts
+    /// bypass the cache.
     fn face_metrics(font: &Font) -> (Option<LineMetrics>, Option<f32>) {
         if font.size <= 0.0 {
             return (None, None);
@@ -309,31 +302,30 @@ impl FontMetrics {
             style: font.style,
             style_hint: font.style_hint,
         };
-        let hit = LINE_CACHE.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.generation != generation {
-                c.map.clear();
-                c.generation = generation;
+        let hit = LINE_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.generation != generation {
+                cache.map.clear();
+                cache.generation = generation;
             }
-            c.map.get(&key).copied()
+            cache.map.get(&key).copied()
         });
         if let Some(found) = hit {
             return found;
         }
         let found = crate::text::font_database::primary_face_metrics(font);
-        LINE_CACHE.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.map.len() >= LINE_CACHE_MAX {
-                c.map.clear();
+        LINE_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.map.len() >= LINE_CACHE_MAX {
+                cache.map.clear();
             }
-            c.map.insert(key, found);
+            cache.map.insert(key, found);
         });
         found
     }
 
-    /// The engine's height metrics as Qt holds them: the face's own values where the engine has
-    /// sub-pixel positions, else rounded to whole pixels with the leading taking up the rounding
-    /// of the line (the glyph backend).
+    /// Returns `line` unrounded when the backend supports sub-pixel glyph positioning, or
+    /// integer-rounded otherwise.
     fn engine_line_metrics(line: LineMetrics, font: &Font) -> LineMetrics {
         if crate::text::font_database::font_has_subpixel_positions(font) {
             line
@@ -341,71 +333,72 @@ impl FontMetrics {
             line.rounded()
         }
     }
-    /// Interline leading spacing (`QFontMetrics::leading`).
+
+    /// Inter-line leading spacing.
     #[inline]
     pub fn leading(&self) -> f32 {
         self.line_gap
     }
 
-    /// Calculates the horizontal advance width of a string (`QFontMetricsF::horizontalAdvance`).
+    /// Estimates the horizontal advance width of `text` using character-class heuristics.
     pub fn horizontal_advance(&self, text: &str, font: &Font) -> f32 {
         let mut total_width = 0.0;
+        let tnum = font.feature_value(FontTag::TNUM) != 0;
 
         for ch in text.chars() {
-            let w = if font.feature_value(FontTag::TNUM) != 0 && ch.is_ascii_digit() {
+            let width = if tnum && ch.is_ascii_digit() {
                 self.average_char_width * 1.05
+            } else if crate::text::glyph_layout::is_zero_width(ch) {
+                0.0
             } else {
                 match ch {
-                    // No width in Qt in any font; text made of such characters alone shapes to
-                    // no width and lands here.
-                    ch if crate::text::glyph_layout::is_zero_width(ch) => 0.0,
                     ' ' => self.average_char_width * 0.5,
                     '.' | ',' | ':' | ';' | '!' | '|' | '\'' | '`' => {
                         self.average_char_width * 0.35
                     }
                     'i' | 'l' | 'j' | 'I' | 't' => self.average_char_width * 0.45,
                     'w' | 'm' | 'W' | 'M' => self.average_char_width * 1.3,
-                    ch if ch.is_ascii() => self.average_char_width,
+                    _ if ch.is_ascii() => self.average_char_width,
                     _ => self.average_char_width * 1.8,
                 }
             };
-            total_width += w;
+            total_width += width;
         }
 
         total_width
     }
-    /// Calculates the exact horizontal advance width using the global font database and OpenType shaper.
-    /// Eliminates heuristic rounding discrepancies between layout bounding boxes and rasterized glyphs.
+
+    /// Calculates the exact horizontal advance width using the global font database and OpenType
+    /// glyph shaper, caching results for system fonts.
     pub fn horizontal_advance_exact(&self, text: &str, font: &Font) -> f32 {
         let text = Self::before_variable_length_separator(text);
         if text.is_empty() {
             return 0.0;
         }
-        // Shaping costs ~100 us per call and layout asks for the same widths on every pass.
-        // Fonts carrying in-memory data are not cached (their identity is not part of the key).
         if font.font_data.is_some() {
             return self.shape_advance(text, font);
         }
         let generation = crate::text::font_database::font_generation();
         let hash = AdvanceKey::hash_of(text, font);
-        let hit = ADVANCE_CACHE.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.generation != generation {
-                c.map.clear();
-                c.len = 0;
-                c.generation = generation;
+        let hit = ADVANCE_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.generation != generation {
+                cache.map.clear();
+                cache.len = 0;
+                cache.generation = generation;
             }
-            c.map
+            cache
+                .map
                 .get(&hash)?
                 .iter()
                 .find(|(key, _)| key.is(text, font))
-                .map(|&(_, w)| w)
+                .map(|&(_, width)| width)
         });
-        if let Some(w) = hit {
-            return w;
+        if let Some(width) = hit {
+            return width;
         }
-        let w = {
-            let _t = crate::startup_trace::span_min(0.5, || {
+        let width = {
+            let _trace = crate::startup_trace::span_min(0.5, || {
                 format!(
                     "shape_advance miss {:?} {:?} {}px",
                     text, font.family, font.size
@@ -413,28 +406,29 @@ impl FontMetrics {
             });
             self.shape_advance(text, font)
         };
-        ADVANCE_CACHE.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.len >= ADVANCE_CACHE_MAX {
-                c.map.clear();
-                c.len = 0;
+        ADVANCE_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.len >= ADVANCE_CACHE_MAX {
+                cache.map.clear();
+                cache.len = 0;
             }
-            c.map
+            cache
+                .map
                 .entry(hash)
                 .or_default()
-                .push((AdvanceKey::new(text, font), w));
-            c.len += 1;
+                .push((AdvanceKey::new(text, font), width));
+            cache.len += 1;
         });
-        w
+        width
     }
 
     fn shape_advance(&self, text: &str, font: &Font) -> f32 {
         LineItems::new(text, font, &TextOption::default()).width()
     }
 
-    /// `QFontMetricsF::horizontalAdvance(text, option)`: the advance of `text` itemized with the
-    /// text direction and tab stop distance of `option`. With the default
-    /// option it is [`horizontal_advance_exact`](Self::horizontal_advance_exact).
+    /// Exact horizontal advance of `text` itemized with the text direction and tab-stop settings of
+    /// `option`. Delegates to [`horizontal_advance_exact`](Self::horizontal_advance_exact) when
+    /// `option` is the default.
     pub fn horizontal_advance_with_option(
         &self,
         text: &str,
@@ -451,25 +445,22 @@ impl FontMetrics {
         LineItems::new(text, font, option).width()
     }
 
-    /// The part of `text` `QFontMetrics::horizontalAdvance` measures: what comes before the first
-    /// U+009C (`s_variableLengthStringSeparator`), which ends the string.
+    /// Truncates `text` at the first U+009C (STRING TERMINATOR) control character.
     fn before_variable_length_separator(text: &str) -> &str {
         text.split('\u{9c}').next().unwrap_or("")
     }
 
-    /// The advance of every grapheme of `text`, shaped as one string so kerning, ligatures and
-    /// contextual forms across grapheme boundaries are measured as Qt measures them
-    /// (`QTextEngine` shapes a whole item, then divides it over the characters). The advances
-    /// add up to `horizontal_advance_exact(text, font)`.
+    /// Returns the advance of every grapheme cluster in `text`, shaped as a single string so
+    /// kerning, ligatures, and contextual forms across grapheme boundaries are preserved.
     pub fn grapheme_advances(&self, text: &str, font: &Font) -> Vec<f32> {
         use unicode_segmentation::UnicodeSegmentation;
-        let mut starts: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).collect();
+        let mut starts: Vec<usize> = text.grapheme_indices(true).map(|(idx, _)| idx).collect();
         starts.push(text.len());
         self.grapheme_advances_at(text, &starts, font)
     }
 
-    /// [`grapheme_advances`](Self::grapheme_advances) for a text whose grapheme start offsets
-    /// (followed by the text length) the caller already has.
+    /// [`grapheme_advances`](Self::grapheme_advances) for precomputed grapheme byte-start offsets
+    /// (terminated by `text.len()`).
     pub(crate) fn grapheme_advances_at(
         &self,
         text: &str,
@@ -482,10 +473,8 @@ impl FontMetrics {
         }
     }
 
-    /// Shapes `text` as one paragraph: the font engines resolved for it and the glyph layout they
-    /// produce. `None` when no font resolves or the shaped text has no width, where callers fall
-    /// back to [`heuristic_grapheme_advances`](Self::heuristic_grapheme_advances). Advances and
-    /// drawing both take the layout from here so the pen positions they use are the same.
+    /// Shapes `text` as a single paragraph, returning the resolved font engines and glyph layout,
+    /// or `None` when no font resolves or the shaped width is zero.
     pub(crate) fn shape_paragraph(
         text: &str,
         font: &Font,
@@ -496,8 +485,7 @@ impl FontMetrics {
         Self::shape_paragraph_directed(text, font, None)
     }
 
-    /// [`shape_paragraph`](Self::shape_paragraph) with the direction fixed (see
-    /// [`GlyphLayout::shape_with_engines_directed`](crate::text::glyph_layout::GlyphLayout::shape_with_engines_directed)).
+    /// [`shape_paragraph`](Self::shape_paragraph) with an explicit base direction override.
     pub(crate) fn shape_paragraph_directed(
         text: &str,
         font: &Font,
@@ -522,7 +510,8 @@ impl FontMetrics {
         (layout.width > 0.0).then_some((engines, layout))
     }
 
-    /// Per-grapheme advances from the character-class heuristic, for text no font shapes.
+    /// Per-grapheme advances derived from the character-class heuristic when shaping produces no
+    /// layout.
     pub(crate) fn heuristic_grapheme_advances(
         &self,
         text: &str,
@@ -531,11 +520,11 @@ impl FontMetrics {
     ) -> Vec<f32> {
         starts
             .windows(2)
-            .map(|w| self.horizontal_advance(&text[w[0]..w[1]], font))
+            .map(|window| self.horizontal_advance(&text[window[0]..window[1]], font))
             .collect()
     }
 
-    /// Calculates the exact bounding rectangle of a string using OpenType shaping.
+    /// Calculates the exact bounding rectangle of `text` using OpenType glyph shaping.
     pub fn bounding_rect_exact(&self, text: &str, font: &Font) -> RectF {
         let width = self.horizontal_advance_exact(text, font);
         RectF {
@@ -546,7 +535,7 @@ impl FontMetrics {
         }
     }
 
-    /// Calculates the bounding rectangle of a string (`QFontMetricsF::boundingRect`).
+    /// Calculates the bounding rectangle of `text` using the heuristic horizontal advance.
     pub fn bounding_rect(&self, text: &str, font: &Font) -> RectF {
         let width = self.horizontal_advance(text, font);
         RectF {
@@ -557,7 +546,7 @@ impl FontMetrics {
         }
     }
 
-    /// Returns an elided string ending with "..." if text exceeds max_width (`QFontMetricsF::elidedText`).
+    /// Returns `text` truncated with `"..."` if its heuristic width exceeds `max_width`.
     pub fn elided_text(&self, text: &str, max_width: f32, font: &Font) -> String {
         if self.horizontal_advance(text, font) <= max_width {
             return text.to_string();
@@ -587,12 +576,8 @@ mod tests {
     use super::*;
     use crate::text::font::Font;
 
-    /// Default ignorable characters and the line and paragraph separators have no width in Qt
-    /// (PySide6 6.11.2, oracle font and Arial: `QFontMetricsF::horizontalAdvance(c)` is 0 and
-    /// `"a" + c + "b"` is as wide as `"ab"` for every character here), whatever glyph a fallback
-    /// font of the platform has for them. Text made of them alone shapes to no width and falls
-    /// back to the heuristic, which must not give them one either. Every failing character is
-    /// reported at once.
+    /// Default-ignorable characters and line/paragraph separators have zero advance regardless of
+    /// fallback glyphs, and do not add width when inserted between visible characters.
     #[test]
     fn zero_width_characters_have_no_width_as_in_qt() {
         let font = Font::new("FerrokitOracleText", 16.0).with_font_data(
@@ -615,7 +600,6 @@ mod tests {
             let exact = metrics.horizontal_advance_exact(&alone, &font);
             let exact_between = metrics.horizontal_advance_exact(&between, &font);
             let graphemes = metrics.grapheme_advances(&between, &font);
-            // A joiner or variation selector extends the `a` into one grapheme.
             let expected_graphemes = if graphemes.len() == 2 {
                 ab_graphemes.clone()
             } else {
@@ -636,8 +620,7 @@ mod tests {
         assert!(metrics.horizontal_advance("a", &font) > 0.0);
     }
 
-    /// The cache is looked up with the borrowed query: a key matches its own query and no query
-    /// that differs in any field, and equal queries hash alike.
+    /// Borrowed cache lookup matches only identical queries and hashes equal queries alike.
     #[test]
     fn advance_keys_match_only_their_own_query() {
         let font = Font::new("Arial", 12.0).with_feature(FontTag::TNUM, 1);
@@ -666,8 +649,7 @@ mod tests {
         assert!(!key.is("W", &font));
     }
 
-    /// Whole-pixel ascent/descent of Segoe UI as `QFontMetrics` reports them (measured with
-    /// PySide6 6.11.2 on Windows: 11px -> 12/3 = 15, 12px -> 13/3 = 16).
+    /// Whole-pixel ascent/descent of Segoe UI on Windows (11px -> 12/3 = 15, 12px -> 13/3 = 16).
     #[test]
     fn test_font_metrics_follow_the_face_like_qt() {
         if !std::path::Path::new("C:/Windows/Fonts/segoeui.ttf").exists() {
@@ -717,6 +699,7 @@ mod tests {
         let short_text = "OK";
         assert_eq!(metrics.elided_text(short_text, 200.0, &font), "OK");
     }
+
     #[cfg(windows)]
     #[test]
     fn test_style_hint_substitute_metrics_parity_with_qt() {
@@ -745,7 +728,6 @@ mod tests {
             let m_missing = FontMetrics::from_font(&missing_default);
             let m_tahoma = FontMetrics::from_font(&tahoma);
             assert_eq!(m_missing, m_tahoma, "AnyStyle at {px}px must equal Tahoma");
-            // Also verify height against measured Qt facts: 12px -> 14, 16px -> 19, 20px -> 24
             let expected_height = match px as i32 {
                 12 => 14.0,
                 16 => 19.0,
@@ -793,18 +775,17 @@ mod tests {
             );
         }
 
-        // Two fonts differing only by hint do not share a metrics cache entry
+        // Fonts differing only by style hint must not share a cache entry.
         let font_a = Font::new(non_existent, 12.0).with_style_hint(StyleHint::AnyStyle);
         let font_b = Font::new(non_existent, 12.0).with_style_hint(StyleHint::Helvetica);
         let font_c = Font::new(non_existent, 12.0).with_style_hint(StyleHint::Courier);
 
-        // Populate cache
         let _ = FontMetrics::from_font(&font_a);
         let _ = FontMetrics::from_font(&font_b);
         let _ = FontMetrics::from_font(&font_c);
 
-        LINE_CACHE.with(|c| {
-            let map = &c.borrow().map;
+        LINE_CACHE.with(|cache| {
+            let map = &cache.borrow().map;
             let key_a = LineKey {
                 family: font_a.family.clone(),
                 size_bits: font_a.size.to_bits(),
@@ -840,13 +821,12 @@ mod tests {
             assert_ne!(map.get(&key_b), map.get(&key_c));
         });
 
-        // Installed families cache entries differ by hint and remain unchanged
         let inst_a = Font::new("Arial", 12.0).with_style_hint(StyleHint::AnyStyle);
         let inst_b = Font::new("Arial", 12.0).with_style_hint(StyleHint::Helvetica);
         let _ = FontMetrics::from_font(&inst_a);
         let _ = FontMetrics::from_font(&inst_b);
-        LINE_CACHE.with(|c| {
-            let map = &c.borrow().map;
+        LINE_CACHE.with(|cache| {
+            let map = &cache.borrow().map;
             let key_a = LineKey {
                 family: inst_a.family.clone(),
                 size_bits: inst_a.size.to_bits(),
@@ -866,7 +846,6 @@ mod tests {
             assert_ne!(key_a, key_b);
         });
 
-        // Installed families unchanged
         let arial_plain = Font::new("Arial", 12.0);
         let segoe_plain = Font::new("Segoe UI", 12.0);
         assert_eq!(
@@ -880,13 +859,13 @@ mod tests {
             )
         );
     }
+
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn test_style_hint_substitute_metrics_parity_with_qt_linux() {
         let non_existent = "NoSuchFontXYZ";
 
         if !crate::text::font_database::is_fontconfig_available() {
-            // When libfontconfig is absent, assert the documented no-substitute result (made-up metrics)
             for px in [12.0, 16.0, 20.0] {
                 let font = Font::new(non_existent, px);
                 let m = FontMetrics::from_font(&font);
@@ -910,9 +889,6 @@ mod tests {
             StyleHint::System,
         ];
         for hint in hints {
-            // What Qt does: the families `FcFontSort` lists, in order; the first one this machine
-            // can load is the font. Which family that is depends on the machine's fontconfig
-            // configuration and installed fonts, so the expectation is derived, not hard-coded.
             let candidates = crate::text::font_database::query_fontconfig_fallbacks(
                 &non_existent.to_ascii_lowercase(),
                 false,

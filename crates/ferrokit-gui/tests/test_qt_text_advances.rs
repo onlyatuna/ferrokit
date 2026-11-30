@@ -3,7 +3,7 @@
 //! PySide6), at every device pixel ratio. The expected numbers were measured there; the wide sweep
 //! over fonts, sizes and strings is a separate PySide6 comparison script.
 //!
-//! What they pin down (all read from Qt's sources):
+//! What they pin down (observed via PySide6 measurements):
 //! * ratio 1 is laid out by Qt's DirectWrite engine with full hinting: glyph advances from
 //!   `GetGdiCompatibleGlyphMetrics`, rounded to whole pixels once after kerning;
 //! * any other ratio by its DirectWrite engine: design advances truncated to 26.6, the same at
