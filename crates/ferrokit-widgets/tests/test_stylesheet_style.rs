@@ -58,7 +58,7 @@ fn test_stylesheet_style_resolution_and_specificity() {
     assert_eq!(
         lbl.effective_font().weight,
         ferrokit_gui::text::FontWeight::ExtraBold,
-        "QSS font-weight 800 must map to FontWeight::ExtraBold (qfont.h:72)"
+        "QSS font-weight 800 must map to FontWeight::ExtraBold"
     );
 }
 

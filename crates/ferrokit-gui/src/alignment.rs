@@ -3,7 +3,7 @@
 
 use crate::application::LayoutDirection;
 
-/// `Qt::Alignment` with Qt's bit values (`qnamespace.h:151-170`).
+/// `Qt::Alignment` bit flags.
 ///
 /// Qt has a single flag type for every place that aligns something: a layout item or a layout
 /// (`QLayoutItem::setAlignment`, `QLayout::setAlignment`), a `QLabel`'s text, a `QProgressBar`'s

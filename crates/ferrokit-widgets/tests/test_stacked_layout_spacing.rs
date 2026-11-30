@@ -2,8 +2,8 @@
 //! StackedLayout set_spacing and spacing.
 //!
 //! Qt reference:
-//! - `QLayout::setSpacing(int spacing)` (`qlayout.cpp:257-262`): stores the value as the inside spacing and invalidates the layout.
-//! - `QLayout::spacing()` (`qlayout.cpp:246-255`): returns the stored inside spacing if it is `>= 0`, else smart spacing (-1 when parentless).
+//! - `QLayout::setSpacing(int spacing)`: stores the value as the inside spacing and invalidates the layout.
+//! - `QLayout::spacing`: returns the stored inside spacing if it is `>= 0`, else smart spacing (-1 when parentless).
 
 use ferrokit_widgets::layout::Layout;
 use ferrokit_widgets::stacked::StackedLayout;
@@ -14,13 +14,13 @@ fn stacked_layout_set_spacing_stores_and_returns_spacing() {
     assert_eq!(
         layout.spacing(),
         -1,
-        "parentless StackedLayout initial spacing must be -1 (qlayout.cpp:246-255)"
+        "parentless StackedLayout initial spacing must be -1"
     );
     layout.set_spacing(10);
     assert_eq!(
         layout.spacing(),
         10,
-        "StackedLayout::set_spacing must update spacing (qlayout.cpp:257-262)"
+        "StackedLayout::set_spacing must update spacing"
     );
 }
 
