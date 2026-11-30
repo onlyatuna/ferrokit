@@ -382,10 +382,9 @@ fn the_average_char_width_of_the_windows_engines_is_the_advance_of_x() {
     set_application_device_pixel_ratio(1.0);
 }
 
-/// Qt's FreeType and CoreText engines scale the OS/2 `xAvgCharWidth` instead
-///: 523 * 16 / 1024 = 8.171875.
-/// [inferred] from the Qt source; checked against Qt's FreeType engine only on Windows
-/// (`QT_QPA_PLATFORM=windows:fontengine=freetype`, system fonts).
+/// FreeType and CoreText engines scale the OS/2 `xAvgCharWidth` instead:
+/// `523 * 16 / 1024 = 8.171875`. Checked against PySide6 FreeType-engine measurements on
+/// Windows (`QT_QPA_PLATFORM=windows:fontengine=freetype`, system fonts).
 #[cfg(not(windows))]
 #[test]
 fn the_average_char_width_of_the_other_engines_is_the_os2_average() {

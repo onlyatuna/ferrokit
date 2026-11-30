@@ -571,7 +571,7 @@ mod tests {
         IccProfile::from_bytes(&data).unwrap()
     }
 
-    /// D50 PCS colorants (`rXYZ`, `gXYZ`, `bXYZ`) read from Qt's own profiles,
+    /// D50 PCS colorants (`rXYZ`, `gXYZ`, `bXYZ`) measured from PySide6 ICC profiles,
     /// `QColorSpace(QColorSpace.SRgb).iccProfile()` and so on (PySide6 6.11.2). Literals, so
     /// the profiles do not depend on `ColorSpace::rgb_to_xyz_matrix`.
     type Colorants = [[f32; 3]; 3];
