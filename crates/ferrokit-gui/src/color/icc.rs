@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! ICC Color Profile representation and parser (`QIccProfile` equivalent).
+//! ICC Color Profile representation and parser.
 //!
-//! Parses the standard 128-byte ICC profile header (ICC.1:2010 specification),
-//! extracting magic signature ('acsp'), profile class, color space signature,
-//! and connection space.
+//! Parses binary ICC profiles according to the ICC.1:2022 specification:
+//! 128-byte header validation (`acsp` signature, size, color space, PCS),
+//! tag table lookup, `XYZ ` colorant decoding, `curv`/`para` tone reproduction
+//! curve classification, Bradford D50-to-D65 chromatic adaptation, and
+//! conversion to [`ColorSpace`].
 
 use super::color_space::{ColorSpace, NamedColorSpace, Primaries, PrimaryPoints, TransferFunction};
 use super::pixel_format::ColorModel;
 use crate::geometry::PointF;
 
-/// Parsed ICC Profile header metadata.
+/// Parsed ICC Profile header metadata (ICC.1:2022 §7.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IccHeader {
     pub profile_size: u32,
@@ -22,7 +24,7 @@ pub struct IccHeader {
     pub platform: [u8; 4],
 }
 
-/// Standard ICC Profile (`QIccProfile`).
+/// Binary ICC color profile container and parser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IccProfile {
     data: Vec<u8>,
@@ -36,7 +38,7 @@ impl Default for IccProfile {
 }
 
 impl IccProfile {
-    /// Magic signature 'acsp' at offset 36..40.
+    /// Profile file signature `'acsp'` at header bytes 36..40.
     pub const MAGIC: [u8; 4] = *b"acsp";
 
     /// Creates an empty invalid ICC profile.
@@ -52,8 +54,6 @@ impl IccProfile {
         if data.len() < 128 {
             return None;
         }
-
-        // Validate 'acsp' magic
         if data[36..40] != Self::MAGIC {
             return None;
         }
@@ -62,23 +62,16 @@ impl IccProfile {
         if profile_size < 128 || (profile_size as usize) > data.len() {
             return None;
         }
-        let cmm_type = [data[4], data[5], data[6], data[7]];
-        let version_major = data[8];
-        let version_minor = data[9];
-        let device_class = [data[12], data[13], data[14], data[15]];
-        let color_space = [data[16], data[17], data[18], data[19]];
-        let pcs = [data[20], data[21], data[22], data[23]];
-        let platform = [data[40], data[41], data[42], data[43]];
 
         let header = IccHeader {
             profile_size,
-            cmm_type,
-            version_major,
-            version_minor,
-            device_class,
-            color_space,
-            pcs,
-            platform,
+            cmm_type: [data[4], data[5], data[6], data[7]],
+            version_major: data[8],
+            version_minor: data[9],
+            device_class: [data[12], data[13], data[14], data[15]],
+            color_space: [data[16], data[17], data[18], data[19]],
+            pcs: [data[20], data[21], data[22], data[23]],
+            platform: [data[40], data[41], data[42], data[43]],
         };
 
         Some(Self {
@@ -102,7 +95,7 @@ impl IccProfile {
         &self.data
     }
 
-    /// Extracted color model signature.
+    /// Extracted color model signature from the profile header.
     pub fn color_model(&self) -> Option<ColorModel> {
         let hdr = self.header.as_ref()?;
         match &hdr.color_space {
@@ -113,112 +106,130 @@ impl IccProfile {
         }
     }
 
-    /// Looks up a tag in the tag table; returns its data slice.
+    /// Looks up a tag in the ICC tag table (ICC.1:2022 §7.3) and returns its payload slice.
     fn tag(&self, sig: &[u8; 4]) -> Option<&[u8]> {
-        let d = &self.data;
-        let count = u32::from_be_bytes(d.get(128..132)?.try_into().ok()?) as usize;
-        for i in 0..count.min(1024) {
-            let e = 132 + i * 12;
-            let ent = d.get(e..e + 12)?;
-            if &ent[0..4] == sig {
-                let off = u32::from_be_bytes(ent[4..8].try_into().ok()?) as usize;
-                let size = u32::from_be_bytes(ent[8..12].try_into().ok()?) as usize;
-                return d.get(off..off.checked_add(size)?);
+        let raw = &self.data;
+        let count = u32::from_be_bytes(raw.get(128..132)?.try_into().ok()?) as usize;
+        for idx in 0..count.min(1024) {
+            let entry_start = 132 + idx * 12;
+            let entry = raw.get(entry_start..entry_start + 12)?;
+            if &entry[0..4] == sig {
+                let offset = u32::from_be_bytes(entry[4..8].try_into().ok()?) as usize;
+                let size = u32::from_be_bytes(entry[8..12].try_into().ok()?) as usize;
+                let end = offset.checked_add(size)?;
+                return raw.get(offset..end);
             }
         }
         None
     }
 
-    /// Parses an `XYZ ` tag into CIE XYZ.
+    /// Parses an `XYZ ` tag (ICC.1:2022 §10.27) into CIE XYZ coordinates.
     fn xyz_tag(&self, sig: &[u8; 4]) -> Option<[f32; 3]> {
-        let t = self.tag(sig)?;
-        if t.len() < 20 || &t[0..4] != b"XYZ " {
+        let bytes = self.tag(sig)?;
+        if bytes.len() < 20 || &bytes[0..4] != b"XYZ " {
             return None;
         }
-        let f =
-            |o: usize| i32::from_be_bytes([t[o], t[o + 1], t[o + 2], t[o + 3]]) as f32 / 65536.0;
-        Some([f(8), f(12), f(16)])
+        let read_s15 = |offset: usize| {
+            i32::from_be_bytes([
+                bytes[offset],
+                bytes[offset + 1],
+                bytes[offset + 2],
+                bytes[offset + 3],
+            ]) as f32
+                / 65536.0
+        };
+        Some([read_s15(8), read_s15(12), read_s15(16)])
     }
 
-    /// Parses a `curv` / `para` tone reproduction curve tag.
+    /// Parses a `curv` (ICC.1:2022 §10.6) or `para` (ICC.1:2022 §10.18) tone reproduction curve.
     fn trc_tag(&self, sig: &[u8; 4]) -> Option<Trc> {
-        let t = self.tag(sig)?;
-        let kind = t.get(0..4)?;
-        let s15 = |o: usize| -> Option<f32> {
-            Some(i32::from_be_bytes(t.get(o..o + 4)?.try_into().ok()?) as f32 / 65536.0)
+        let bytes = self.tag(sig)?;
+        let kind = bytes.get(0..4)?;
+        let read_s15 = |offset: usize| -> Option<f32> {
+            let raw = i32::from_be_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?);
+            Some(raw as f32 / 65536.0)
         };
         let named = |tf| Some(Trc { tf, named: true });
-        let eval: Box<dyn Fn(f32) -> f32> = if kind == b"curv" {
-            let n = u32::from_be_bytes(t.get(8..12)?.try_into().ok()?) as usize;
-            match n {
-                0 => return named(TransferFunction::Linear),
+
+        if kind == b"curv" {
+            let count = u32::from_be_bytes(bytes.get(8..12)?.try_into().ok()?) as usize;
+            match count {
+                0 => named(TransferFunction::Linear),
                 1 => {
-                    let g = u16::from_be_bytes(t.get(12..14)?.try_into().ok()?) as f32 / 256.0;
-                    return named(Self::classify_gamma(g)?);
+                    let gamma =
+                        u16::from_be_bytes(bytes.get(12..14)?.try_into().ok()?) as f32 / 256.0;
+                    named(Self::classify_gamma(gamma)?)
                 }
                 _ => {
-                    let body = t.get(12..12usize.checked_add(n.checked_mul(2)?)?)?;
-                    let raw: Vec<u16> = body
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|c| u16::from_be_bytes(*c))
-                        .collect();
-                    if let Some(tf) = Self::qt_table_function(&raw) {
+                    let byte_len = count.checked_mul(2)?;
+                    let end = 12usize.checked_add(byte_len)?;
+                    let body = bytes.get(12..end)?;
+                    let (pairs, _) = body.as_chunks::<2>();
+                    let raw: Vec<u16> =
+                        pairs.iter().map(|&pair| u16::from_be_bytes(pair)).collect();
+                    if let Some(tf) = Self::match_known_trc_table(&raw) {
                         return named(tf);
                     }
                     let table: Vec<f32> = raw.iter().map(|&v| v as f32 / 65535.0).collect();
-                    Box::new(move |x| {
-                        let p = x.clamp(0.0, 1.0) * (table.len() - 1) as f32;
-                        let i = (p.floor() as usize).min(table.len() - 1);
-                        let j = (i + 1).min(table.len() - 1);
-                        table[i] + (table[j] - table[i]) * (p - i as f32)
+                    let eval = move |x: f32| {
+                        let last = table.len() - 1;
+                        let pos = x.clamp(0.0, 1.0) * last as f32;
+                        let lo = (pos.floor() as usize).min(last);
+                        let hi = (lo + 1).min(last);
+                        let frac = pos - lo as f32;
+                        table[lo] + (table[hi] - table[lo]) * frac
+                    };
+                    Some(Trc {
+                        tf: Self::classify_curve(&eval)?,
+                        named: false,
                     })
                 }
             }
         } else if kind == b"para" {
-            let ty = u16::from_be_bytes(t.get(8..10)?.try_into().ok()?);
-            let g = s15(12)?;
-            if ty == 0 {
+            let fn_type = u16::from_be_bytes(bytes.get(8..10)?.try_into().ok()?);
+            let g = read_s15(12)?;
+            if fn_type == 0 {
                 return named(Self::classify_gamma(g)?);
             }
-            if g <= 0.0 {
-                return None; // a non-positive exponent is not a tone curve
+            if !g.is_finite() || g <= 0.0 {
+                return None;
             }
-            // Parameter order after `g`: a b c d e f (ICC.1 parametricCurveType).
-            let a = s15(16)?;
-            if a == 0.0 {
-                return None; // the knee `-b / a` and the curve itself are undefined
+            let a = read_s15(16)?;
+            if !a.is_finite() || a == 0.0 {
+                return None;
             }
-            let b = s15(20)?;
+            let b = read_s15(20)?;
             let knee = -b / a;
-            let (c, d, e, f) = match ty {
+            let (c, d, e, f) = match fn_type {
                 1 => (0.0, knee, 0.0, 0.0),
-                2 => (0.0, knee, s15(24)?, s15(24)?),
-                3 => (s15(24)?, s15(28)?, 0.0, 0.0),
-                4 => (s15(24)?, s15(28)?, s15(32)?, s15(36)?),
+                2 => {
+                    let e_val = read_s15(24)?;
+                    (0.0, knee, e_val, e_val)
+                }
+                3 => (read_s15(24)?, read_s15(28)?, 0.0, 0.0),
+                4 => (read_s15(24)?, read_s15(28)?, read_s15(32)?, read_s15(36)?),
                 _ => return None,
             };
-            if let Some(tf) = Self::qt_named_function([a, b, c, d, e, f, g]) {
+            if let Some(tf) = Self::match_known_parametric_trc([a, b, c, d, e, f, g]) {
                 return named(tf);
             }
-            Box::new(move |x| {
+            let eval = move |x: f32| {
                 if x >= d {
                     (a * x + b).max(0.0).powf(g) + e
                 } else {
                     c * x + f
                 }
+            };
+            Some(Trc {
+                tf: Self::classify_curve(&eval)?,
+                named: false,
             })
         } else {
-            return None;
-        };
-        Some(Trc {
-            tf: Self::classify_curve(&*eval)?,
-            named: false,
-        })
+            None
+        }
     }
 
-    /// A pure gamma; linear within Qt's parameter tolerance (1/512).
+    /// Classifies a positive finite gamma exponent, treating values within 1/512 of 1.0 as linear.
     fn classify_gamma(g: f32) -> Option<TransferFunction> {
         if !g.is_finite() || g <= 0.0 {
             return None;
@@ -230,42 +241,36 @@ impl IccProfile {
         })
     }
 
-    /// The function Qt names a `curv` table by (`QColorTransferTable::asColorTransferFunction`):
-    /// a two-entry identity, or one of the vendor sRGB tables Qt fingerprints. `None` keeps
-    /// the table unnamed.
-    fn qt_table_function(t: &[u16]) -> Option<TransferFunction> {
-        if t.len() < 2 || t[0] != 0 || t[t.len() - 1] != 65535 {
+    /// Recognizes standard identity and fingerprinted vendor sRGB `curv` lookup tables.
+    fn match_known_trc_table(table: &[u16]) -> Option<TransferFunction> {
+        if table.len() < 2 || table[0] != 0 || table[table.len() - 1] != 65535 {
             return None;
         }
-        let fingerprint: &[(usize, u16)] = match t.len() {
+        let checkpoints: &[(usize, u16)] = match table.len() {
             2 => return Some(TransferFunction::Linear),
             26 => &[(6, 3062), (12, 12824), (18, 31237)],
             1024 => &[(257, 3366), (513, 14116), (768, 34318)],
             4096 => &[(515, 960), (1025, 3342), (2051, 14079)],
             _ => return None,
         };
-        fingerprint
+        checkpoints
             .iter()
-            .all(|&(i, v)| t[i] == v)
+            .all(|&(idx, val)| table[idx] == val)
             .then_some(TransferFunction::Srgb)
     }
 
-    /// The function Qt names a parametric curve `[a, b, c, d, e, f, g]` by
-    /// (`QColorTransferFunction` hints, parameters compared within 1/512): a pure gamma when
-    /// `a` = 1 and `b`, `d`, `e` = 0, sRGB when every parameter is sRGB's. `None` keeps the
-    /// curve unnamed.
-    fn qt_named_function(p: [f32; 7]) -> Option<TransferFunction> {
-        let near = |x: f32, y: f32| (x - y).abs() <= 1.0 / 512.0;
-        let [a, b, _, d, e, _, g] = p;
-        if near(a, 1.0) && near(b, 0.0) && near(d, 0.0) && near(e, 0.0) {
-            // `qFuzzyCompare(g, 1.0f)` decides identity.
+    /// Recognizes standard pure-gamma and sRGB parametric curves within 1/512 parameter tolerance.
+    fn match_known_parametric_trc(params: [f32; 7]) -> Option<TransferFunction> {
+        let within_tol = |lhs: f32, rhs: f32| (lhs - rhs).abs() <= 1.0 / 512.0;
+        let [a, b, _, d, e, _, g] = params;
+        if within_tol(a, 1.0) && within_tol(b, 0.0) && within_tol(d, 0.0) && within_tol(e, 0.0) {
             return Some(if (g - 1.0).abs() * 100_000.0 <= 1.0 {
                 TransferFunction::Linear
             } else {
                 TransferFunction::Gamma(g)
             });
         }
-        let srgb = [
+        let srgb_params = [
             1.0 / 1.055,
             0.055 / 1.055,
             1.0 / 12.92,
@@ -274,106 +279,101 @@ impl IccProfile {
             0.0,
             2.4,
         ];
-        p.iter()
-            .zip(srgb)
-            .all(|(&x, y)| near(x, y))
+        params
+            .iter()
+            .zip(srgb_params)
+            .all(|(&got, expected)| within_tol(got, expected))
             .then_some(TransferFunction::Srgb)
     }
 
-    /// Maps a sampled curve to linear, sRGB, ProPhoto, or a fitted pure gamma; `None` when the
-    /// curve is not finite over [0, 1] or cannot be fitted by a positive gamma.
+    /// Maps a sampled curve over `[0, 1]` to linear, sRGB, ProPhoto RGB, or a fitted pure gamma.
     fn classify_curve(eval: &dyn Fn(f32) -> f32) -> Option<TransferFunction> {
-        let samples = 17;
-        if !(0..=samples).all(|i| eval(i as f32 / samples as f32).is_finite()) {
+        let steps = 17;
+        if !(0..=steps).all(|i| eval(i as f32 / steps as f32).is_finite()) {
             return None;
         }
-        let close = |tf: TransferFunction, tol: f32| {
-            (0..=samples).all(|i| {
-                let x = i as f32 / samples as f32;
+        let matches_tf = |tf: TransferFunction, tol: f32| {
+            (0..=steps).all(|i| {
+                let x = i as f32 / steps as f32;
                 (eval(x) - ColorSpace::decode(tf, x)).abs() <= tol
             })
         };
-        if close(TransferFunction::Linear, 0.003) {
+        if matches_tf(TransferFunction::Linear, 0.003) {
             return Some(TransferFunction::Linear);
         }
-        if close(TransferFunction::Srgb, 0.005) {
+        if matches_tf(TransferFunction::Srgb, 0.005) {
             return Some(TransferFunction::Srgb);
         }
-        // ProPhoto's linear toe lies below 1/32, between the samples above, so it is checked
-        // on its own: a pure gamma 1.8 stays a gamma, as in Qt.
-        let pro = TransferFunction::ProPhotoRgb;
-        let toe = [1.0 / 128.0, 1.0 / 64.0, 3.0 / 128.0]
+        // Check ProPhoto RGB's linear toe below 1/32 separately so a pure gamma 1.8 stays Gamma.
+        let prophoto = TransferFunction::ProPhotoRgb;
+        let matches_toe = [1.0 / 128.0, 1.0 / 64.0, 3.0 / 128.0]
             .iter()
-            .all(|&x| (eval(x) - ColorSpace::decode(pro, x)).abs() <= 1e-4);
-        if toe && close(pro, 0.005) {
-            return Some(pro);
+            .all(|&x| (eval(x) - ColorSpace::decode(prophoto, x)).abs() <= 1e-4);
+        if matches_toe && matches_tf(prophoto, 0.005) {
+            return Some(prophoto);
         }
-        // Pure gamma fitted at the mid-tone sample.
-        let y = eval(0.5).clamp(1e-4, 0.9999);
-        Self::classify_gamma(y.ln() / 0.5f32.ln())
+        let mid = eval(0.5).clamp(1e-4, 0.9999);
+        Self::classify_gamma(mid.ln() / 0.5f32.ln())
     }
 
-    /// Bradford-adapts a D50 XYZ colour to D65 and returns its xy chromaticity,
-    /// or `None` if the adapted colour is degenerate or non-finite.
+    /// Applies Bradford chromatic adaptation from D50 PCS XYZ to D65 CIE xy chromaticity.
     fn d50_xyz_to_d65_xy(xyz: [f32; 3]) -> Option<PointF> {
-        const BFD: [[f32; 3]; 3] = [
+        const BRADFORD: [[f32; 3]; 3] = [
             [0.8951, 0.2664, -0.1614],
             [-0.7502, 1.7135, 0.0367],
             [0.0389, -0.0685, 1.0296],
         ];
-        let mul = |m: &[[f32; 3]; 3], v: [f32; 3]| {
+        const INV_BRADFORD: [[f32; 3]; 3] = [
+            [0.9869929, -0.1470543, 0.1599627],
+            [0.4323053, 0.5183603, 0.0492912],
+            [-0.0085287, 0.0400428, 0.9684867],
+        ];
+        let mat_mul = |m: &[[f32; 3]; 3], v: [f32; 3]| {
             [
                 m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
                 m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
                 m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
             ]
         };
-        let wp = |p: PointF| [p.x / p.y, 1.0, (1.0 - p.x - p.y) / p.y];
-        let s = mul(&BFD, wp(PrimaryPoints::D50));
-        let d = mul(&BFD, wp(PrimaryPoints::D65));
-        if s.iter().any(|&v| !v.is_finite() || v == 0.0) {
+        let wp_xyz = |p: PointF| [p.x / p.y, 1.0, (1.0 - p.x - p.y) / p.y];
+
+        let src_cone = mat_mul(&BRADFORD, wp_xyz(PrimaryPoints::D50));
+        let dst_cone = mat_mul(&BRADFORD, wp_xyz(PrimaryPoints::D65));
+        if src_cone.iter().any(|&v| !v.is_finite() || v == 0.0) {
             return None;
         }
-        let c = mul(&BFD, xyz);
-        let c = [c[0] * d[0] / s[0], c[1] * d[1] / s[1], c[2] * d[2] / s[2]];
-        // Inverse Bradford.
-        let inv = [
-            [0.9869929, -0.1470543, 0.1599627],
-            [0.4323053, 0.5183603, 0.0492912],
-            [-0.0085287, 0.0400428, 0.9684867],
+
+        let cone = mat_mul(&BRADFORD, xyz);
+        let adapted_cone = [
+            cone[0] * dst_cone[0] / src_cone[0],
+            cone[1] * dst_cone[1] / src_cone[1],
+            cone[2] * dst_cone[2] / src_cone[2],
         ];
-        let o = mul(&inv, c);
-        let sum = o[0] + o[1] + o[2];
+        let out = mat_mul(&INV_BRADFORD, adapted_cone);
+        let sum = out[0] + out[1] + out[2];
         if !sum.is_finite() || sum <= 0.0 {
             return None;
         }
-        let x = o[0] / sum;
-        let y = o[1] / sum;
+        let x = out[0] / sum;
+        let y = out[1] / sum;
         (x.is_finite() && y.is_finite()).then_some(PointF { x, y })
     }
 
-    /// Attempts to convert this profile to a `ColorSpace`.
+    /// Converts this ICC profile into a [`ColorSpace`].
     ///
-    /// RGB profiles use the `rXYZ`/`gXYZ`/`bXYZ` colorants (D50 PCS-relative, as ICC requires)
-    /// and the `rTRC`/`gTRC`/`bTRC` curves, one per channel; a missing or unparsable curve
-    /// borrows the first parsable one (sRGB when none parses). Gray profiles use `kTRC` for
-    /// every channel, as Qt does.
+    /// RGB profiles decode `rXYZ`/`gXYZ`/`bXYZ` D50-adapted colorants and per-channel
+    /// `rTRC`/`gTRC`/`bTRC` curves (missing or invalid channel curves borrow the first valid
+    /// curve, or default to sRGB). Grayscale profiles apply `kTRC` uniformly across channels
+    /// with sRGB primaries, falling back to linear sRGB if `kTRC` is absent or invalid.
     ///
-    /// Like `QColorSpace::fromIccProfile`, only a curve Qt recognises (linear, a pure gamma,
-    /// sRGB parameters or a fingerprinted sRGB table) names the transfer function; any other
-    /// table or parametric curve (e.g. ROMM's toe curve) reports
-    /// [`TransferFunction::Custom`] and converts through the closest of linear, sRGB, ProPhoto
-    /// or a fitted gamma. A named curve on a well-known gamut maps to the named space with
-    /// Qt's tolerances (sRGB, linear sRGB, Display P3, Adobe RGB gamma 563/256, ProPhoto RGB
-    /// gamma 1.8 within 1/1024; ProPhoto keeps the profile's pure gamma, without the linear
-    /// toe, as Qt converts it). Profiles lacking the required tags fall back to sRGB (RGB) /
-    /// linear gray.
+    /// Named standard spaces (sRGB, linear sRGB, Display P3, Adobe RGB, ProPhoto RGB) are
+    /// matched when both primaries and a recognized named transfer function match within
+    /// tolerance; custom curves and tables retain [`TransferFunction::Custom`] with their
+    /// fitted or per-channel conversion curves.
     pub fn to_color_space(&self) -> Option<ColorSpace> {
-        let gray = |trc: Trc| {
-            let (primaries, points) = (
-                Primaries::Srgb,
-                PrimaryPoints::from_primaries(Primaries::Srgb),
-            );
+        let make_gray = |trc: Trc| {
+            let primaries = Primaries::Srgb;
+            let points = PrimaryPoints::from_primaries(primaries);
             if trc.named {
                 ColorSpace::from_primary_points(primaries, points, trc.tf, "ICC Gray")
             } else {
@@ -384,39 +384,36 @@ impl IccProfile {
             ColorModel::Rgb => Some(self.rgb_color_space().unwrap_or_else(ColorSpace::srgb)),
             ColorModel::Grayscale => Some(
                 self.trc_tag(b"kTRC")
-                    .map_or_else(ColorSpace::linear_srgb, gray),
+                    .map_or_else(ColorSpace::linear_srgb, make_gray),
             ),
             _ => None,
         }
     }
 
-    /// Chromaticity of an XYZ colorant; `None` when it is not a usable colour (sum <= 0).
+    /// Converts a CIE XYZ colorant to CIE xy chromaticity, returning `None` if degenerate.
     fn xyz_to_xy(v: [f32; 3]) -> Option<PointF> {
-        let s = v[0] + v[1] + v[2];
-        if !s.is_finite() || s <= 0.0 {
+        let sum = v[0] + v[1] + v[2];
+        if !sum.is_finite() || sum <= 0.0 {
             return None;
         }
-        let x = v[0] / s;
-        let y = v[1] / s;
+        let x = v[0] / sum;
+        let y = v[1] / sum;
         (x.is_finite() && y.is_finite()).then_some(PointF { x, y })
     }
 
     fn rgb_color_space(&self) -> Option<ColorSpace> {
-        let r = self.xyz_tag(b"rXYZ")?;
-        let g = self.xyz_tag(b"gXYZ")?;
-        let b = self.xyz_tag(b"bXYZ")?;
-        // Each channel keeps its own curve. A channel whose curve is missing or unusable falls
-        // back to the first parsable curve of the other channels, and when none parses the
-        // gamut is still honoured with an sRGB curve.
-        let parsed = [b"rTRC", b"gTRC", b"bTRC"].map(|sig| self.trc_tag(sig));
-        let fallback = parsed.iter().flatten().next().copied().unwrap_or(Trc {
+        let r_xyz = self.xyz_tag(b"rXYZ")?;
+        let g_xyz = self.xyz_tag(b"gXYZ")?;
+        let b_xyz = self.xyz_tag(b"bXYZ")?;
+
+        let raw_trcs = [b"rTRC", b"gTRC", b"bTRC"].map(|sig| self.trc_tag(sig));
+        let fallback = raw_trcs.iter().flatten().next().copied().unwrap_or(Trc {
             tf: TransferFunction::Srgb,
             named: true,
         });
-        let parsed = parsed.map(|c| c.unwrap_or(fallback));
-        // Fitted gammas that differ only by float noise (same curve sampled differently per
-        // channel) are one curve.
-        let same = |a: Trc, b: Trc| {
+        let trcs = raw_trcs.map(|trc| trc.unwrap_or(fallback));
+
+        let trcs_equivalent = |a: Trc, b: Trc| {
             a.named == b.named
                 && match (a.tf, b.tf) {
                     (TransferFunction::Gamma(x), TransferFunction::Gamma(y)) => {
@@ -425,64 +422,63 @@ impl IccProfile {
                     (x, y) => x == y,
                 }
         };
-        let uniform = same(parsed[0], parsed[1]) && same(parsed[0], parsed[2]);
+        let uniform = trcs_equivalent(trcs[0], trcs[1]) && trcs_equivalent(trcs[0], trcs[2]);
         let curves = if uniform {
-            [parsed[0].tf; 3]
+            [trcs[0].tf; 3]
         } else {
-            parsed.map(|c| c.tf)
+            trcs.map(|c| c.tf)
         };
         let tf = curves[0];
-        // Qt names the transfer function only when one named curve serves every channel.
-        let named_curve = uniform && parsed[0].named;
+        let named_curve = uniform && trcs[0].named;
 
-        // Profile colorants are PCS-relative, i.e. already adapted to D50.
         let d50 = [
-            Self::xyz_to_xy(r)?,
-            Self::xyz_to_xy(g)?,
-            Self::xyz_to_xy(b)?,
+            Self::xyz_to_xy(r_xyz)?,
+            Self::xyz_to_xy(g_xyz)?,
+            Self::xyz_to_xy(b_xyz)?,
         ];
         let d65 = [
-            Self::d50_xyz_to_d65_xy(r)?,
-            Self::d50_xyz_to_d65_xy(g)?,
-            Self::d50_xyz_to_d65_xy(b)?,
+            Self::d50_xyz_to_d65_xy(r_xyz)?,
+            Self::d50_xyz_to_d65_xy(g_xyz)?,
+            Self::d50_xyz_to_d65_xy(b_xyz)?,
         ];
 
-        // A standard gamut is recognised by comparing the colorants in that gamut's own white
-        // point: ProPhoto RGB is defined relative to D50, the others relative to D65.
-        let matches = |p: Primaries| {
-            let q = PrimaryPoints::from_primaries(p);
-            let near_d50 = (q.white_point.x - PrimaryPoints::D50.x).abs() < 1e-3
-                && (q.white_point.y - PrimaryPoints::D50.y).abs() < 1e-3;
-            let have = if near_d50 { &d50 } else { &d65 };
-            let pts = [q.red_point, q.green_point, q.blue_point];
-            have.iter()
-                .zip(pts)
-                .all(|(a, q)| (a.x - q.x).abs() < 0.004 && (a.y - q.y).abs() < 0.004)
+        let primaries_match = |primaries: Primaries| {
+            let expected = PrimaryPoints::from_primaries(primaries);
+            let is_d50_space = (expected.white_point.x - PrimaryPoints::D50.x).abs() < 1e-3
+                && (expected.white_point.y - PrimaryPoints::D50.y).abs() < 1e-3;
+            let actual = if is_d50_space { &d50 } else { &d65 };
+            let target = [
+                expected.red_point,
+                expected.green_point,
+                expected.blue_point,
+            ];
+            actual
+                .iter()
+                .zip(target)
+                .all(|(a, t)| (a.x - t.x).abs() < 0.004 && (a.y - t.y).abs() < 0.004)
         };
-        // `internal implementation` tolerance.
-        let gamma_near =
-            |t: f32| matches!(tf, TransferFunction::Gamma(g) if (g - t).abs() < 1.0 / 1024.0);
+
+        let gamma_near = |target: f32| matches!(tf, TransferFunction::Gamma(g) if (g - target).abs() < 1.0 / 1024.0);
+
         if named_curve {
-            if matches(Primaries::Srgb) {
+            if primaries_match(Primaries::Srgb) {
                 match tf {
                     TransferFunction::Srgb => return Some(ColorSpace::srgb()),
                     TransferFunction::Linear => return Some(ColorSpace::linear_srgb()),
                     _ => {}
                 }
-            } else if matches(Primaries::DisplayP3) && tf == TransferFunction::Srgb {
+            } else if primaries_match(Primaries::DisplayP3) && tf == TransferFunction::Srgb {
                 return Some(ColorSpace::display_p3());
-            } else if matches(Primaries::AdobeRgb) && gamma_near(563.0 / 256.0) {
+            } else if primaries_match(Primaries::AdobeRgb) && gamma_near(563.0 / 256.0) {
                 return Some(ColorSpace::adobe_rgb());
-            } else if matches(Primaries::ProPhotoRgb) && gamma_near(1.8) {
+            } else if primaries_match(Primaries::ProPhotoRgb) && gamma_near(1.8) {
                 return Some(
                     ColorSpace::from_named(NamedColorSpace::ProPhotoRgb).with_transfer_function(tf),
                 );
             }
         }
 
-        // Custom curves or colorants: keep the profile's own (D50 PCS-adapted) matrix exactly.
-        // Display P3 is labelled like `ColorSpace::display_p3()` (DCI-P3 primaries, D65).
-        let named = [
+        let matched_primaries = [
             Primaries::Srgb,
             ColorSpace::display_p3().primaries(),
             Primaries::AdobeRgb,
@@ -490,29 +486,30 @@ impl IccProfile {
             Primaries::Bt2020,
         ]
         .into_iter()
-        .find(|p| matches(*p))
+        .find(|&p| primaries_match(p))
         .unwrap_or(Primaries::Custom);
+
         let points = PrimaryPoints {
             white_point: PrimaryPoints::D50,
             red_point: d50[0],
             green_point: d50[1],
             blue_point: d50[2],
         };
+
         Some(if named_curve {
-            ColorSpace::from_primary_points(named, points, tf, "ICC RGB")
+            ColorSpace::from_primary_points(matched_primaries, points, tf, "ICC RGB")
         } else {
-            ColorSpace::from_primary_points_custom(named, points, curves, "ICC RGB")
+            ColorSpace::from_primary_points_custom(matched_primaries, points, curves, "ICC RGB")
         })
     }
 }
 
-/// A parsed tone reproduction curve.
+/// Parsed tone reproduction curve with its classification and naming flag.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Trc {
-    /// The curve conversions use; a fit when `named` is false.
+    /// Transfer function used for color conversions (or fitted curve when `named` is false).
     tf: TransferFunction,
-    /// Whether `QColorSpace` names the curve (linear, gamma, sRGB) rather than keeping it as an
-    /// unnamed table or parametric function (`TransferFunction::Custom`).
+    /// Whether the curve is recognized as a named transfer function rather than `Custom`.
     named: bool,
 }
 
@@ -571,9 +568,7 @@ mod tests {
         IccProfile::from_bytes(&data).unwrap()
     }
 
-    /// D50 PCS colorants (`rXYZ`, `gXYZ`, `bXYZ`) measured from PySide6 ICC profiles,
-    /// `QColorSpace(QColorSpace.SRgb).iccProfile()` and so on (PySide6 6.11.2). Literals, so
-    /// the profiles do not depend on `ColorSpace::rgb_to_xyz_matrix`.
+    /// D50 PCS colorants (`rXYZ`, `gXYZ`, `bXYZ`) measured from PySide6 6.11.2 reference profiles.
     type Colorants = [[f32; 3]; 3];
     const SRGB_D50: Colorants = [
         [0.43602, 0.222473, 0.013931],
@@ -595,8 +590,7 @@ mod tests {
         [0.135193, 0.711884, 0.0],
         [0.031357, 0.000092, 0.825195],
     ];
-    /// Primaries (0.70, 0.28), (0.20, 0.74), (0.14, 0.05) with a D65 white, from Qt's profile
-    /// for `QColorSpace(white, red, green, blue, Gamma, 1.8)`.
+    /// Custom primaries (0.70, 0.28), (0.20, 0.74), (0.14, 0.05) with D65 white, D50-adapted.
     const CUSTOM_D50: Colorants = [
         [0.617371, 0.248734, 0.010681],
         [0.212448, 0.701324, 0.051712],
@@ -720,8 +714,6 @@ mod tests {
         assert_ne!(cs, ColorSpace::srgb());
     }
 
-    // ---- Data-driven gamut / curve parity tests -------------------------------------------
-
     fn curv_table(v: &[u16]) -> Vec<u8> {
         let mut t = b"curv\0\0\0\0".to_vec();
         t.extend_from_slice(&(v.len() as u32).to_be_bytes());
@@ -781,7 +773,7 @@ mod tests {
         name: &'static str,
         colorants: Colorants,
         curve: Vec<u8>,
-        /// Exact named space the profile must map to, if Qt identifies it as one.
+        /// Exact named space the profile must map to, if identified as one.
         named: Option<ColorSpace>,
         primaries: Primaries,
         /// The reported `transfer_function()`.
@@ -790,8 +782,7 @@ mod tests {
         converts_with: Option<fn(&TransferFunction) -> bool>,
     }
 
-    /// Labels from `QColorSpace::fromIccProfile` on the same profiles (PySide6 6.11.2):
-    /// `transferFunction()`, `primaries()`, and whether it equals a named space.
+    /// Reference classification expectations measured against PySide6 6.11.2.
     fn cases() -> Vec<Case> {
         let srgb = |x| ColorSpace::srgb().to_linear(x);
         let is_gamma = |t: &TransferFunction| matches!(t, TransferFunction::Gamma(_));
@@ -807,7 +798,6 @@ mod tests {
                 converts_with: None,
             },
             Case {
-                // Qt only names fingerprinted vendor sRGB tables.
                 name: "srgb_sampled_table",
                 colorants: SRGB_D50,
                 curve: sampled_curve(srgb),
@@ -863,7 +853,7 @@ mod tests {
                 curve: {
                     let mut t = vec![0u16; 26];
                     t[25] = 65535;
-                    t[6] = 3063; // mismatch
+                    t[6] = 3063;
                     t[12] = 12824;
                     t[18] = 31237;
                     curv_table(&t)
@@ -955,7 +945,7 @@ mod tests {
                 converts_with: None,
             },
             Case {
-                // 564/256: 1/256 off Adobe RGB's 563/256, outside Qt's 1/1024.
+                // 564/256: 1/256 off Adobe RGB's 563/256, outside 1/1024 tolerance.
                 name: "adobe_rgb_gamma_2_203",
                 colorants: ADOBE_RGB_D50,
                 curve: curv_table(&[564]),
@@ -983,7 +973,6 @@ mod tests {
                 converts_with: None,
             },
             Case {
-                // Qt names it ProPhoto RGB but converts with the profile's pure gamma.
                 name: "prophoto_gamma_1_8",
                 colorants: PROPHOTO_D50,
                 curve: gamma_tag(1.8),
@@ -1020,7 +1009,6 @@ mod tests {
                 converts_with: None,
             },
             Case {
-                // Qt keeps ROMM's toe curve as an unnamed parametric function.
                 name: "prophoto_romm_para",
                 colorants: PROPHOTO_D50,
                 curve: romm_para_tag(),
@@ -1076,7 +1064,6 @@ mod tests {
             }
             match &c.named {
                 Some(n) => assert_eq!(&cs, n, "{}", c.name),
-                // Not identified as a named space.
                 None => assert_eq!(cs.description(), "ICC RGB", "{}", c.name),
             }
         }
@@ -1102,8 +1089,8 @@ mod tests {
 
     #[test]
     fn icc_prophoto_keeps_its_d50_white_and_qt_matrix() {
-        // ProPhoto RGB is defined relative to D50: the white point must stay D50 (not D65) and
-        // the RGB -> XYZ matrix is the published ROMM RGB one.
+        // ProPhoto RGB is defined relative to D50: the white point stays D50 and
+        // the RGB -> XYZ matrix matches the published ROMM RGB matrix.
         let cs = rgb_profile(PROPHOTO_D50, gamma_tag(1.8))
             .to_color_space()
             .unwrap();
@@ -1123,8 +1110,6 @@ mod tests {
                 );
             }
         }
-        // The same profile with a non-standard curve keeps D50 colorants rather than being
-        // mislabelled through a D65 comparison.
         let custom = rgb_profile(PROPHOTO_D50, gamma_tag(2.2))
             .to_color_space()
             .unwrap();
@@ -1142,7 +1127,6 @@ mod tests {
         assert_eq!(cs.primary_points(), p3.primary_points());
         assert_eq!(cs.transfer_function(), p3.transfer_function());
         assert_eq!(cs.primary_points().white_point, PrimaryPoints::D65);
-        // Same primaries label as a custom-curve P3 profile.
         let g22 = rgb_profile(DISPLAY_P3_D50, gamma_tag(2.2))
             .to_color_space()
             .unwrap();
@@ -1151,8 +1135,7 @@ mod tests {
 
     #[test]
     fn named_spaces_use_qt_primaries_and_white_points() {
-        // QColorSpace: sRGB / DCI-P3-D65 / Adobe RGB share D65 (0.3127, 0.3290); ProPhoto uses
-        // D50 (0.3457, 0.3585).
+        // sRGB / DCI-P3-D65 / Adobe RGB share D65 (0.3127, 0.3290); ProPhoto uses D50 (0.3457, 0.3585).
         let p = |x, y| PointF { x, y };
         let table: [(ColorSpace, PointF, [PointF; 3]); 4] = [
             (
@@ -1185,7 +1168,6 @@ mod tests {
                 "{}",
                 cs.description()
             );
-            // RGB (1, 1, 1) must land exactly on the white point (Y = 1).
             let m = cs.rgb_to_xyz_matrix();
             let sum = |r: usize| m[r][0] + m[r][1] + m[r][2];
             let w = [white.x / white.y, 1.0, (1.0 - white.x - white.y) / white.y];
@@ -1218,8 +1200,7 @@ mod tests {
 
     #[test]
     fn icc_profiles_convert_like_qt() {
-        // Reference values from `QColorTransform::map` (PySide6 6.11.2): (source space,
-        // input, output in sRGB); tolerance covers Qt's 8-bit LUT rounding.
+        // Reference values measured with PySide6 6.11.2: (source space, input, output in sRGB).
         let p3 = rgb_profile(DISPLAY_P3_D50, srgb_para_tag());
         let adobe = rgb_profile(ADOBE_RGB_D50, gamma_tag(2.1992188));
         let pro = rgb_profile(PROPHOTO_D50, gamma_tag(1.8));
@@ -1252,10 +1233,7 @@ mod tests {
 
     #[test]
     fn prophoto_dark_tones_convert_like_qt() {
-        // `QColorTransform::map(QColor::fromRgbF(..))` to sRGB (PySide6 6.11.2). Below 1/32 the
-        // named space and a ROMM `para` profile (labelled `Custom`, as in Qt) follow the linear
-        // toe; a profile whose curve is a pure gamma 1.8 is named ProPhoto RGB by Qt but
-        // converted without the toe.
+        // Reference conversions to sRGB measured with PySide6 6.11.2.
         let named = prophoto();
         let romm = rgb_profile(PROPHOTO_D50, romm_para_tag())
             .to_color_space()
@@ -1305,9 +1283,8 @@ mod tests {
 
     #[test]
     fn prophoto_scalar_curve_has_qt_linear_toe() {
-        // Neutral greys through `QColorTransform::map` between ProPhoto RGB and linear sRGB
-        // (PySide6 6.11.2); a neutral stays neutral, so each channel is the scalar curve.
-        // `QColor::fromRgbF` stores 16-bit components, so inputs are quantized the same way.
+        // Neutral greys between ProPhoto RGB and linear sRGB measured with PySide6 6.11.2
+        // (inputs quantized to 16-bit precision).
         let pro = prophoto();
         let q = |v: f32| (v * 65535.0).round() / 65535.0;
         for (encoded, linear) in [
@@ -1343,7 +1320,6 @@ mod tests {
             rgb_profile_curves(SRGB_D50, [gamma_tag(2.2), gamma_tag(1.0), srgb_para_tag()]);
         let cs = profile.to_color_space().unwrap();
         assert_eq!(cs.primaries(), Primaries::Srgb);
-        // Like QColorSpace, divergent curves report `Custom`; each channel keeps its own.
         assert_eq!(cs.transfer_function(), TransferFunction::Custom);
         let ch = cs.channel_transfer_functions();
         assert!(
@@ -1355,7 +1331,6 @@ mod tests {
         assert!(!cs.is_linear());
         assert_ne!(cs, ColorSpace::srgb());
 
-        // Decoding to linear sRGB primaries evaluates each channel's own curve.
         let to_lin = cs.transformation_to_color_space(&ColorSpace::linear_srgb());
         let near = |a: f32, b: f32| (a - b).abs() < 5e-3;
         let (r, _, _) = to_lin.map_rgb(0.5, 0.0, 0.0);
@@ -1365,7 +1340,6 @@ mod tests {
         let (_, _, b) = to_lin.map_rgb(0.0, 0.0, 0.5);
         assert!(near(b, ColorSpace::srgb().to_linear(0.5)), "{b}");
 
-        // Encoding from linear sRGB applies the inverse of each channel's curve.
         let from_lin = ColorSpace::linear_srgb().transformation_to_color_space(&cs);
         let (r, _, _) = from_lin.map_rgb(0.25, 0.0, 0.0);
         assert!(near(r, 0.25f32.powf(1.0 / 2.2)), "{r}");
@@ -1374,12 +1348,9 @@ mod tests {
         let (_, _, b) = from_lin.map_rgb(0.0, 0.0, 0.25);
         assert!(near(b, ColorSpace::srgb().to_encoded(0.25)), "{b}");
 
-        // Each channel keeps its own curve; the scalar API is the grayscale conversion (see
-        // `icc_divergent_curves_scalar_api_matches_qt_grayscale`).
         assert!((cs.to_linear_channel(0, 0.5) - 0.5f32.powf(2.2)).abs() < 1e-3);
 
-        // Reference values from QColorSpace::fromIccProfile + QColorTransform::map (PySide6
-        // 6.11.2) for the same divergent profile.
+        // Reference values measured with PySide6 6.11.2 for the same divergent profile.
         type Rgb = (u8, u8, u8);
         let rows: [(ColorSpace, Rgb, Rgb); 5] = [
             (ColorSpace::srgb(), (200, 100, 50), (201, 168, 50)),
@@ -1404,10 +1375,7 @@ mod tests {
 
     #[test]
     fn icc_divergent_curves_scalar_api_matches_qt_grayscale() {
-        // The scalar API is Qt's grayscale path: a `Format_Grayscale16` image in the divergent
-        // profile converted to linear sRGB (decode) and back (encode), PySide6 6.11.2. Qt decodes
-        // the luminance of (v, v, v) and encodes through the red channel's curve; the
-        // tolerance covers Qt's 16-bit LUTs.
+        // Grayscale scalar decode/encode reference values measured with PySide6 6.11.2.
         let cs = rgb_profile_curves(SRGB_D50, [gamma_tag(2.2), gamma_tag(1.0), srgb_para_tag()])
             .to_color_space()
             .unwrap();
@@ -1429,7 +1397,6 @@ mod tests {
                 "to_encoded({linear}) = {got}"
             );
         }
-        // A transfer function replaced by `Custom` has no curve left: the identity.
         let bare = cs.with_transfer_function(TransferFunction::Custom);
         assert_eq!(bare.to_linear(0.5), 0.5);
         assert_eq!(bare.to_encoded(0.5), 0.5);
@@ -1437,9 +1404,7 @@ mod tests {
 
     #[test]
     fn icc_gray_ktrc_converts_like_qt() {
-        // A gray profile's single `kTRC` serves every channel (Qt `parseTRCs` reads it for r, g
-        // and b). Reference: `QColorSpace::transferFunction()` of the gray profile and a
-        // `Format_Grayscale8` image in it converted to sRGB (PySide6 6.11.2).
+        // Grayscale `kTRC` reference values measured with PySide6 6.11.2.
         let d50 = PrimaryPoints::D50;
         let wtpt = xyz_tag([d50.x / d50.y, 1.0, (1.0 - d50.x - d50.y) / d50.y]);
         let input = [0u8, 5, 10, 30, 64, 128, 200, 255];
@@ -1491,9 +1456,8 @@ mod tests {
 
     #[test]
     fn icc_nearly_identical_tables_share_one_fitted_curve() {
-        // Three tables that differ in the last digits (not bit-identical, fitted gammas differ
-        // by far less than 1e-4 relative) convert through one fitted curve. Like Qt they stay
-        // unnamed tables: `Custom`, not Adobe RGB (PySide6 6.11.2).
+        // Three tables whose fitted gammas differ by less than 1e-4 relative share one curve
+        // and stay `Custom` (PySide6 6.11.2).
         let tables = [2.2f32, 2.20005, 2.2001].map(|g| sampled_curve(|x| x.powf(g)));
         let profile = rgb_profile_curves(ADOBE_RGB_D50, tables);
         let fitted = [b"rTRC", b"gTRC", b"bTRC"].map(|s| profile.trc_tag(s).unwrap());
@@ -1504,8 +1468,6 @@ mod tests {
         let cs = profile.to_color_space().unwrap();
         assert_eq!(cs.primaries(), Primaries::AdobeRgb);
         assert_eq!(cs.transfer_function(), TransferFunction::Custom);
-        // One curve for every channel, the fit of one of the tables (Miri perturbs `powf`/`ln`
-        // results, so the fit is compared with a tolerance).
         let ch = cs.channel_transfer_functions();
         assert!(ch[1] == ch[0] && ch[2] == ch[0], "{ch:?}");
         let fit = |t: TransferFunction| match t {
@@ -1518,7 +1480,6 @@ mod tests {
         );
         assert_ne!(cs, ColorSpace::adobe_rgb());
 
-        // Clearly different gammas remain divergent.
         let tables = [2.2f32, 2.3, 2.4].map(|g| sampled_curve(|x| x.powf(g)));
         let cs = rgb_profile_curves(ADOBE_RGB_D50, tables)
             .to_color_space()
@@ -1530,8 +1491,8 @@ mod tests {
 
     #[test]
     fn icc_equal_tables_are_one_custom_curve() {
-        // Identical gamma 2.2 tables on every channel: Qt reports `Custom` (an unnamed table,
-        // PySide6 6.11.2); conversion uses one fitted gamma for every channel.
+        // Identical gamma 2.2 tables on every channel report `Custom` (PySide6 6.11.2) and
+        // convert through one fitted gamma.
         let t = sampled_curve(|x| x.powf(2.2));
         let cs = rgb_profile_curves(SRGB_D50, [t.clone(), t.clone(), t])
             .to_color_space()
@@ -1581,12 +1542,10 @@ mod tests {
     fn icc_malformed_curves_have_a_defined_fallback() {
         let base = rgb_profile(DISPLAY_P3_D50, srgb_para_tag());
         for (name, bad) in malformed_curves() {
-            // Directly: an unusable curve parses to nothing instead of panicking.
             let one = build(b"GRAY", &[(*b"kTRC", bad.clone())]);
             assert!(one.trc_tag(b"kTRC").is_none(), "{name}");
             assert!(one.to_color_space().unwrap().is_linear(), "{name}");
 
-            // Every channel unusable: the P3 gamut is kept with an sRGB curve.
             let all = with_trcs(
                 &base,
                 [Some(bad.clone()), Some(bad.clone()), Some(bad.clone())],
@@ -1597,7 +1556,6 @@ mod tests {
                 "{name}"
             );
 
-            // One usable curve serves the channels whose own curve is unusable.
             let some = with_trcs(&base, [Some(bad.clone()), Some(gamma_tag(2.2)), Some(bad)]);
             let cs = some.to_color_space().unwrap();
             assert_eq!(
@@ -1616,7 +1574,6 @@ mod tests {
                 "{name}"
             );
         }
-        // No TRC tag at all.
         let none = with_trcs(&base, [None, None, None]);
         assert_eq!(none.to_color_space().unwrap(), ColorSpace::display_p3());
     }
@@ -1624,7 +1581,6 @@ mod tests {
     #[test]
     fn icc_divergent_and_malformed_curves_mix() {
         let base = rgb_profile(SRGB_D50, srgb_para_tag());
-        // r valid, g malformed (borrows r's curve), b a different valid curve.
         let p = with_trcs(
             &base,
             [
@@ -1639,7 +1595,6 @@ mod tests {
         assert!(matches!(ch[0], TransferFunction::Gamma(g) if (g - 2.2).abs() < 0.01));
         assert_eq!(ch[1], ch[0]);
         assert_eq!(ch[2], TransferFunction::Linear);
-        // Transforming with it never panics or yields non-finite output.
         for to in [ColorSpace::srgb(), ColorSpace::linear_srgb()] {
             let (r, g, b) = cs.transformation_to_color_space(&to).map_rgb(0.3, 0.6, 0.9);
             assert!(r.is_finite() && g.is_finite() && b.is_finite());
@@ -1654,20 +1609,17 @@ mod tests {
             (*b"bXYZ", good.tag(b"bXYZ").unwrap().to_vec()),
             (*b"rTRC", srgb_para_tag()),
         ];
-        // All-zero red colorant: no chromaticity.
         let mut with_zero = tags.clone();
         with_zero.push((*b"rXYZ", xyz_tag([0.0, 0.0, 0.0])));
         assert_eq!(
             build(b"RGB ", &with_zero).to_color_space().unwrap(),
             ColorSpace::srgb()
         );
-        // Truncated red colorant.
         tags.push((*b"rXYZ", good.tag(b"rXYZ").unwrap()[..12].to_vec()));
         assert_eq!(
             build(b"RGB ", &tags).to_color_space().unwrap(),
             ColorSpace::srgb()
         );
-        // Missing colorants altogether.
         let bare = build(b"RGB ", &[(*b"rTRC", srgb_para_tag())]);
         assert_eq!(bare.to_color_space().unwrap(), ColorSpace::srgb());
     }
@@ -1678,17 +1630,14 @@ mod tests {
         raw[16..20].copy_from_slice(b"RGB ");
         raw[36..40].copy_from_slice(b"acsp");
 
-        // profile_size < 128 rejected
         raw[0..4].copy_from_slice(&0u32.to_be_bytes());
         assert!(IccProfile::from_bytes(&raw).is_none());
         raw[0..4].copy_from_slice(&127u32.to_be_bytes());
         assert!(IccProfile::from_bytes(&raw).is_none());
 
-        // profile_size > data.len() rejected
         raw[0..4].copy_from_slice(&129u32.to_be_bytes());
         assert!(IccProfile::from_bytes(&raw).is_none());
 
-        // exact header size accepted
         raw[0..4].copy_from_slice(&128u32.to_be_bytes());
         assert!(IccProfile::from_bytes(&raw).is_some());
     }

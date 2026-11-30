@@ -2,137 +2,140 @@
 use crate::text::glyph_face::{GlyphFace, GlyphMetrics};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
 
+/// A single layer of an OpenType `COLR` v0 glyph with its resolved RGBA color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ColorLayer {
     pub glyph_id: u16,
     pub color: [u8; 4], // RGBA
 }
 
-/// Locates the SFNT table directory offset within a font or TTC collection.
+#[inline]
+fn read_be_u16(bytes: &[u8], offset: usize) -> Option<u16> {
+    let slice = bytes.get(offset..offset.checked_add(2)?)?;
+    Some(u16::from_be_bytes([slice[0], slice[1]]))
+}
+
+#[inline]
+fn read_be_u32(bytes: &[u8], offset: usize) -> Option<u32> {
+    let slice = bytes.get(offset..offset.checked_add(4)?)?;
+    Some(u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]]))
+}
+
+/// Locates the SFNT table directory offset within a standalone font or TTC collection.
 ///
-/// All arithmetic on font-supplied values is checked: on 32-bit targets `usize` is only 32 bits
-/// wide, so offsets near `u32::MAX` would otherwise wrap past the bounds tests.
+/// All arithmetic on font-supplied values is checked so offsets near `u32::MAX` cannot wrap on
+/// 32-bit targets.
 fn get_sfnt_offset(font_data: &[u8], face_index: u32) -> Option<usize> {
     if font_data.len() < 12 {
         return None;
     }
     if &font_data[0..4] == b"ttcf" {
-        let count = u32::from_be_bytes(font_data[8..12].try_into().ok()?) as usize;
+        let count = read_be_u32(font_data, 8)? as usize;
         let face_index = face_index as usize;
         if face_index >= count {
             return None;
         }
         let off_idx = face_index.checked_mul(4)?.checked_add(12)?;
-        let off_end = off_idx.checked_add(4)?;
-        let offset = u32::from_be_bytes(font_data.get(off_idx..off_end)?.try_into().ok()?) as usize;
+        let offset = read_be_u32(font_data, off_idx)? as usize;
         Some(offset)
     } else {
         Some(0)
     }
 }
 
-/// Returns `true` when the face at `face_index` has both `COLR` and `CPAL` tables.
-pub fn has_colr_table(font_data: &[u8], face_index: u32) -> bool {
-    let Some(sfnt_offset) = get_sfnt_offset(font_data, face_index) else {
-        return false;
-    };
-    let Some(header) = sfnt_offset
-        .checked_add(12)
-        .and_then(|end| font_data.get(sfnt_offset..end))
-    else {
-        return false;
-    };
-    let num_tables = u16::from_be_bytes([header[4], header[5]]) as usize;
-    let mut has_colr = false;
-    let mut has_cpal = false;
-    for i in 0..num_tables {
-        let Some(entry_off) = i
-            .checked_mul(16)
-            .and_then(|off| off.checked_add(sfnt_offset))
-            .and_then(|off| off.checked_add(12))
-        else {
-            return false;
-        };
-        let Some(entry) = entry_off
-            .checked_add(16)
-            .and_then(|end| font_data.get(entry_off..end))
-        else {
-            break;
-        };
-        let tag = &entry[0..4];
-        if tag == b"COLR" {
-            has_colr = true;
-        } else if tag == b"CPAL" {
-            has_cpal = true;
-        }
-        if has_colr && has_cpal {
-            return true;
-        }
-    }
-    false
-}
+type TableSpan = (usize, usize);
 
-/// Parses OpenType COLRv0 layers and CPAL palette colors for `glyph_id`.
-pub fn parse_colr_v0_layers(
+/// Scans the SFNT table directory for `COLR` and `CPAL` `(offset, length)` entries.
+fn find_colr_cpal_ranges(
     font_data: &[u8],
     face_index: u32,
-    glyph_id: u16,
-) -> Option<Vec<ColorLayer>> {
+) -> Option<(Option<TableSpan>, Option<TableSpan>)> {
     let sfnt_offset = get_sfnt_offset(font_data, face_index)?;
-    let header = font_data.get(sfnt_offset..sfnt_offset.checked_add(12)?)?;
-
+    let header_end = sfnt_offset.checked_add(12)?;
+    let header = font_data.get(sfnt_offset..header_end)?;
     let num_tables = u16::from_be_bytes([header[4], header[5]]) as usize;
-    let mut colr_range: Option<(usize, usize)> = None;
-    let mut cpal_range: Option<(usize, usize)> = None;
+
+    let mut colr_range = None;
+    let mut cpal_range = None;
 
     for i in 0..num_tables {
         let entry_off = i
             .checked_mul(16)?
             .checked_add(sfnt_offset)?
             .checked_add(12)?;
-        let Some(entry) = font_data.get(entry_off..entry_off.checked_add(16)?) else {
+        let Some(entry) = entry_off
+            .checked_add(16)
+            .and_then(|end| font_data.get(entry_off..end))
+        else {
             break;
         };
+
         let tag = &entry[0..4];
-        let offset = u32::from_be_bytes(entry[8..12].try_into().ok()?) as usize;
-        let length = u32::from_be_bytes(entry[12..16].try_into().ok()?) as usize;
+        let offset = u32::from_be_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+        let length = u32::from_be_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+
         if tag == b"COLR" {
             colr_range = Some((offset, length));
         } else if tag == b"CPAL" {
             cpal_range = Some((offset, length));
         }
+
+        if colr_range.is_some() && cpal_range.is_some() {
+            break;
+        }
     }
 
+    Some((colr_range, cpal_range))
+}
+
+/// Returns `true` when the face at `face_index` has both `COLR` and `CPAL` tables.
+pub fn has_colr_table(font_data: &[u8], face_index: u32) -> bool {
+    matches!(
+        find_colr_cpal_ranges(font_data, face_index),
+        Some((Some(_), Some(_)))
+    )
+}
+
+/// Parses OpenType `COLR` v0 layers and `CPAL` v0 palette colors for `glyph_id`.
+pub fn parse_colr_v0_layers(
+    font_data: &[u8],
+    face_index: u32,
+    glyph_id: u16,
+) -> Option<Vec<ColorLayer>> {
+    let (colr_range, cpal_range) = find_colr_cpal_ranges(font_data, face_index)?;
     let (colr_off, colr_len) = colr_range?;
     let (cpal_off, cpal_len) = cpal_range?;
-    let colr_end = colr_off.checked_add(colr_len)?;
-    let cpal_end = cpal_off.checked_add(cpal_len)?;
-    let colr = font_data.get(colr_off..colr_end)?;
-    let cpal = font_data.get(cpal_off..cpal_end)?;
+
+    let colr = font_data.get(colr_off..colr_off.checked_add(colr_len)?)?;
+    let cpal = font_data.get(cpal_off..cpal_off.checked_add(cpal_len)?)?;
+
+    // COLR v0 header is 14 bytes; CPAL v0 header is 12 bytes.
     if colr.len() < 14 || cpal.len() < 12 {
         return None;
     }
-    let num_base = u16::from_be_bytes([colr[2], colr[3]]) as usize;
-    let base_off = u32::from_be_bytes(colr[4..8].try_into().ok()?) as usize;
-    let layer_off = u32::from_be_bytes(colr[8..12].try_into().ok()?) as usize;
-    let num_layers = u16::from_be_bytes([colr[12], colr[13]]) as usize;
+
+    let num_base = read_be_u16(colr, 2)? as usize;
+    let base_off = read_be_u32(colr, 4)? as usize;
+    let layer_off = read_be_u32(colr, 8)? as usize;
+    let num_layers = read_be_u16(colr, 12)? as usize;
 
     let base_end = num_base.checked_mul(6)?.checked_add(base_off)?;
     let layer_end = num_layers.checked_mul(4)?.checked_add(layer_off)?;
     let base_records = colr.get(base_off..base_end)?;
     let layer_records = colr.get(layer_off..layer_end)?;
 
-    let mut left = 0;
+    // BaseGlyph records are sorted by glyphID in ascending order.
+    let mut left = 0usize;
     let mut right = num_base;
-    let mut found_record: Option<(u16, u16)> = None;
+    let mut found_record = None;
 
     while left < right {
-        let mid = (left + right) / 2;
+        let mid = left + (right - left) / 2;
         let off = mid * 6;
-        let gid = u16::from_be_bytes([base_records[off], base_records[off + 1]]);
+        let gid = read_be_u16(base_records, off)?;
         if gid == glyph_id {
-            let first_layer = u16::from_be_bytes([base_records[off + 2], base_records[off + 3]]);
-            let n_layers = u16::from_be_bytes([base_records[off + 4], base_records[off + 5]]);
+            let first_layer = read_be_u16(base_records, off + 2)?;
+            let n_layers = read_be_u16(base_records, off + 4)?;
             found_record = Some((first_layer, n_layers));
             break;
         } else if gid < glyph_id {
@@ -150,37 +153,37 @@ pub fn parse_colr_v0_layers(
         return None;
     }
 
-    let n_palettes = u16::from_be_bytes([cpal[4], cpal[5]]) as usize;
-    let n_colors = u16::from_be_bytes([cpal[6], cpal[7]]) as usize;
-    let color_records_off = u32::from_be_bytes(cpal[8..12].try_into().ok()?) as usize;
+    let n_palettes = read_be_u16(cpal, 4)? as usize;
+    let n_colors = read_be_u16(cpal, 6)? as usize;
+    let color_records_off = read_be_u32(cpal, 8)? as usize;
 
-    let palette_start = match cpal.get(12..14) {
-        Some(idx) if n_palettes > 0 => u16::from_be_bytes([idx[0], idx[1]]) as usize,
-        _ => 0,
+    let palette_start = if n_palettes > 0 {
+        read_be_u16(cpal, 12).unwrap_or(0) as usize
+    } else {
+        0
     };
 
     let mut result = Vec::with_capacity(n_layers);
+    let fallback = [255, 255, 255, 255];
 
     for i in 0..n_layers {
         let l_off = (first_layer + i) * 4;
-        let layer_gid = u16::from_be_bytes([layer_records[l_off], layer_records[l_off + 1]]);
-        let pal_idx = u16::from_be_bytes([layer_records[l_off + 2], layer_records[l_off + 3]]);
+        let layer_gid = read_be_u16(layer_records, l_off)?;
+        let pal_idx = read_be_u16(layer_records, l_off + 2)?;
 
-        let fallback = [255, 255, 255, 255];
+        // Palette index 0xFFFF denotes the foreground color per the COLR specification.
         let color = if pal_idx == 0xFFFF {
             fallback
         } else {
-            let actual_idx = palette_start + pal_idx as usize;
-            let record = if actual_idx < n_colors {
-                actual_idx
-                    .checked_mul(4)
-                    .and_then(|o| o.checked_add(color_records_off))
-                    .and_then(|o| Some(o..o.checked_add(4)?))
-                    .and_then(|r| cpal.get(r))
-            } else {
-                None
-            };
+            let record = palette_start
+                .checked_add(pal_idx as usize)
+                .filter(|&idx| idx < n_colors)
+                .and_then(|idx| idx.checked_mul(4))
+                .and_then(|o| o.checked_add(color_records_off))
+                .and_then(|o| o.checked_add(4).and_then(|end| cpal.get(o..end)));
+
             match record {
+                // CPAL stores colors in BGRA order; convert to RGBA.
                 Some(c) => [c[2], c[1], c[0], c[3]],
                 None => fallback,
             }
@@ -195,6 +198,7 @@ pub fn parse_colr_v0_layers(
     Some(result)
 }
 
+/// Adapter that forwards `ttf_parser` glyph outline commands into a `tiny_skia::PathBuilder`.
 pub(crate) struct SkiaPathBuilder {
     pub(crate) builder: PathBuilder,
 }
@@ -203,23 +207,25 @@ impl rustybuzz::ttf_parser::OutlineBuilder for SkiaPathBuilder {
     fn move_to(&mut self, x: f32, y: f32) {
         self.builder.move_to(x, y);
     }
+
     fn line_to(&mut self, x: f32, y: f32) {
         self.builder.line_to(x, y);
     }
+
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
         self.builder.quad_to(x1, y1, x, y);
     }
+
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
         self.builder.cubic_to(x1, y1, x2, y2, x, y);
     }
+
     fn close(&mut self) {
         self.builder.close();
     }
 }
 
-/// Rasterizes a multi-layer OpenType color glyph into a 32-bit ARGB/RGBA premultiplied `Pixmap`.
-///
-/// Mirrors Qt6's `DirectWrite alpha/RGB glyph rendering` / `COLR v0 glyph rendering`.
+/// Rasterizes a multi-layer OpenType `COLR` v0 glyph into a premultiplied RGBA `Pixmap`.
 pub fn rasterize_color_glyph(
     font_data: &[u8],
     face_index: u32,
@@ -239,11 +245,11 @@ pub fn rasterize_color_glyph(
     }
 
     let metrics = face_metrics.metrics_indexed(glyph_id, px_size);
+    let scale = px_size / units_per_em;
 
     let (width, height, xmin, ymin) = if metrics.width > 0 && metrics.height > 0 {
         (metrics.width, metrics.height, metrics.xmin, metrics.ymin)
     } else if let Some(bbox) = face.glyph_bounding_box(rustybuzz::ttf_parser::GlyphId(glyph_id)) {
-        let scale = px_size / units_per_em;
         let xmin = (bbox.x_min as f32 * scale).floor() as i32;
         let xmax = (bbox.x_max as f32 * scale).ceil() as i32;
         let ymin = (bbox.y_min as f32 * scale).floor() as i32;
@@ -258,6 +264,7 @@ pub fn rasterize_color_glyph(
         let advance = metrics.advance_width.round().max(px_size) as usize;
         (advance, px_size.round().max(1.0) as usize, 0, 0)
     };
+
     if crate::text::glyph_face::exceeds_glyph_budget(width, height) {
         return None;
     }
@@ -265,7 +272,6 @@ pub fn rasterize_color_glyph(
     let mut pixmap = Pixmap::new(width.max(1) as u32, height.max(1) as u32)?;
     pixmap.fill(Color::TRANSPARENT);
 
-    let scale = px_size / units_per_em;
     let transform = Transform::from_scale(scale, -scale)
         .post_translate(-xmin as f32, (height as i32 + ymin) as f32);
 
@@ -273,10 +279,13 @@ pub fn rasterize_color_glyph(
         let mut skia_builder = SkiaPathBuilder {
             builder: PathBuilder::new(),
         };
-        if let Some(_bbox) = face.outline_glyph(
-            rustybuzz::ttf_parser::GlyphId(layer.glyph_id),
-            &mut skia_builder,
-        ) && let Some(path) = skia_builder.builder.finish()
+        if face
+            .outline_glyph(
+                rustybuzz::ttf_parser::GlyphId(layer.glyph_id),
+                &mut skia_builder,
+            )
+            .is_some()
+            && let Some(path) = skia_builder.builder.finish()
         {
             let mut paint = Paint::default();
             paint.set_color_rgba8(

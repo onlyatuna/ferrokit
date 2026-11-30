@@ -17,22 +17,21 @@ use crate::text::glyph_layout::FontEngine;
 use rustybuzz::ttf_parser::name::Table as NameTable;
 use rustybuzz::ttf_parser::{PlatformId, name_id};
 
-/// Weight and slant requested from the font database (the font database key), and the
-/// hint style the face is built for (Qt's FreeType engine fixes it when it creates the engine).
+/// Weight, slant, and hint style requested from the font database.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FaceStyle {
-    /// CSS/Qt numeric weight, 1..=1000.
+    /// CSS / OpenType `OS/2.usWeightClass` numeric weight in `1..=1000`.
     pub weight: u16,
     pub italic: bool,
-    /// The slant asked for is oblique rather than italic (`italic` is set too); only a family with
-    /// both an italic and an oblique face tells them apart.
+    /// Whether the requested slant is oblique rather than true italic (`italic` is also `true`).
+    /// Only a family providing both italic and oblique faces distinguishes them.
     pub oblique: bool,
-    /// See [`face_hint_style`].
+    /// Effective hinting style for the face (see [`face_hint_style`]).
     pub hint_style: HintStyle,
 }
 
 impl FaceStyle {
-    /// The regular face (weight 400, upright) for the process-wide default hint style.
+    /// Regular face style (weight 400, upright) using the process-wide default hint style.
     pub fn regular() -> Self {
         Self {
             weight: 400,
@@ -42,7 +41,7 @@ impl FaceStyle {
         }
     }
 
-    /// The style `font` asks for.
+    /// Extracts the requested face style from `font`.
     pub fn of(font: &Font) -> Self {
         Self {
             weight: font.weight as u16,
@@ -52,29 +51,28 @@ impl FaceStyle {
         }
     }
 
-    /// `bestStyle` distance to a face of the unstretched request: weight difference in steps of
-    /// 10, plus the difference of the stretch (a request has the stretch 100; a face without one
-    /// counts as not differing), plus 0x1000 for the wrong slant (1 for italic against oblique).
-    /// Zero is an exact match.
+    /// Style-matching distance to a candidate face for an unstretched (width 100) request:
+    /// weight difference in steps of 10, plus width-stretch difference (0 if the face has no
+    /// stretch metadata), plus `0x1000` for a slant mismatch. Zero indicates an exact match.
     #[cfg_attr(all(unix, not(target_os = "macos")), allow(dead_code))]
     fn distance(self, weight: u16, italic: bool, stretch: u16) -> u32 {
-        let w = (i32::from(self.weight) - i32::from(weight)).unsigned_abs() / 10;
-        let s = if stretch == 0 {
+        let weight_delta = (i32::from(self.weight) - i32::from(weight)).unsigned_abs() / 10;
+        let stretch_delta = if stretch == 0 {
             0
         } else {
             (100 - i32::from(stretch)).unsigned_abs()
         };
-        w + s + if self.italic != italic { 0x1000 } else { 0 }
+        let slant_penalty = if self.italic != italic { 0x1000 } else { 0 };
+        weight_delta + stretch_delta + slant_penalty
     }
 
-    /// The slant as a number for [`cache_key`](Self::cache_key): upright, italic, oblique.
+    /// Encodes slant as `0` (upright), `1` (italic), or `2` (oblique) for [`cache_key`](Self::cache_key).
     fn slant_code(self) -> u8 {
         u8::from(self.italic) + u8::from(self.oblique)
     }
 
-    /// Cache key of `family` at this style and style hint; fonts that differ only in style hint
-    /// do not share a cache entry so substitute resolution is cached independently, nor do faces
-    /// built for different hint styles.
+    /// Builds a cache key for `family`, this style, and `hint` so entries with different style
+    /// hints or hint styles remain isolated.
     fn cache_key(self, family: &str, hint: StyleHint) -> String {
         format!(
             "{family}\u{1}{}\u{1}{}\u{1}{:?}\u{1}{:?}",
@@ -86,15 +84,14 @@ impl FaceStyle {
     }
 }
 
-/// Windows file names of the bold/italic face of the families loaded by name without a directory
-/// scan. `Some(&[])` means the family is known but has no such face (the caller falls back to
-/// its regular file); `None` means the family is not known by name.
+/// Well-known Windows bold/italic font filenames for fast lookup without directory scanning.
+/// `Some(&[])` indicates a known family without a separate variant file (caller falls back to the
+/// regular file); `None` indicates an unknown family.
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 pub(super) fn known_styled_filenames(
     family_key: &str,
     style: FaceStyle,
 ) -> Option<&'static [&'static str]> {
-    // Of the faces these families ship, regular (400) and bold (700) are the nearest to any weight.
     let bold = style.weight >= 550;
     Some(match (family_key, bold, style.italic) {
         ("segoe ui", true, false) => &["segoeuib.ttf"],
@@ -126,44 +123,41 @@ pub(super) fn known_styled_filenames(
     })
 }
 
-/// Family metadata discovered from a font face's `name` and `post` tables.
+/// Family metadata parsed from an OpenType/SFNT face's `name`, `post`, and `OS/2` tables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontFamilyInfo {
     /// Family name (typographic family when present, legacy family otherwise).
     pub family: String,
-    /// File the face was found in; `None` for application fonts registered from memory.
+    /// File path on disk, or `None` for in-memory application fonts.
     pub path: Option<PathBuf>,
-    /// Face index inside a font collection (`.ttc`/`.otc`); 0 for single-face files.
+    /// Zero-based face index within a font collection (`.ttc`/`.otc`), or `0` for single-face files.
     pub face_index: u32,
-    /// `post.isFixedPitch`: every glyph has the same advance (monospaced).
+    /// `post.isFixedPitch`: `true` when all glyphs share a uniform advance width.
     pub fixed_pitch: bool,
-    /// `OS/2.usWeightClass` (400 when the face has no OS/2 table).
+    /// `OS/2.usWeightClass` (defaults to `400` if `OS/2` is absent).
     pub weight: u16,
     /// `OS/2.fsSelection` italic or oblique bit.
     pub italic: bool,
-    /// `QFont::Stretch` of `OS/2.usWidthClass` (100 normal, 75 condensed, ...); 100 when the face
-    /// has no OS/2 table.
+    /// Percentage width stretch mapped from `OS/2.usWidthClass` (e.g. `100` normal, `75` condensed).
     pub stretch: u16,
 }
 
-/// In-memory faces [`FontDatabase`] keeps alive strongly after their last use.
+/// Number of recently used in-memory faces retained with strong references.
 pub(super) const RECENT_MEMORY_FACES: usize = 4;
 
-/// Identity of a face built from in-memory font data: the data address and length, the hint style,
-/// and what the request asks for that DirectWrite would synthesize (see [`memory_face_key`]).
+/// Cache key for an in-memory face: buffer address, byte length, hint style, and simulated
+/// bold/italic flags for DirectWrite.
 pub(super) type MemoryFaceKey = (usize, usize, HintStyle, bool, bool);
 
-/// `memory_faces` entry: the key of a face and the face.
+/// Weakly cached in-memory face paired with its [`MemoryFaceKey`].
 pub(super) type MemoryFaceEntry = (
     MemoryFaceKey,
     std::sync::Weak<dyn crate::text::glyph_face::GlyphFace>,
 );
 
-/// The `memory_faces` key of the face of `shared` for `hint_style` and a request of `weight` that
-/// is `italic` or not. On Windows the face differs by whether the request is at least `DemiBold`
-/// and whether it is italic, the two things Qt's DirectWrite font database synthesizes (see
-/// [`parse_face_for_request`]); the other backends build one face whatever the request, so they
-/// share it.
+/// Builds the [`MemoryFaceKey`] for `shared` under `hint_style`, `weight`, and `italic`.
+/// On Windows, DirectWrite synthesizes bold (`weight >= DEMI_BOLD`) and oblique faces per request;
+/// other backends share a single face regardless of weight/slant.
 pub(super) fn memory_face_key(
     shared: &SharedFontData,
     hint_style: HintStyle,
@@ -184,102 +178,85 @@ pub(super) fn memory_face_key(
     )
 }
 
-/// System font cache database (`QFontDatabase` equivalent).
+/// System and application font cache database.
 ///
-/// Searches, loads, and caches system fonts to avoid redundant disk I/O and parsing.
+/// Discovers, loads, and caches font faces and raw SFNT buffers to avoid redundant disk I/O and
+/// repeated font parsing.
 pub struct FontDatabase {
     pub(super) cache: HashMap<String, SharedGlyphFace>,
     pub(super) raw_cache: HashMap<String, SharedFontData>,
     pub(super) file_cache: HashMap<PathBuf, SharedFontData>,
     pub(super) search_paths: Vec<PathBuf>,
-    /// Faces found by scanning `search_paths`; built lazily by [`FontDatabase::families`].
+    /// System faces discovered from `search_paths` (populated lazily).
     pub(super) system_faces: Option<Vec<FontFamilyInfo>>,
-    /// Faces registered through [`FontDatabase::add_font_from_memory`].
+    /// Application-registered faces from [`FontDatabase::add_font_from_memory`].
     pub(super) application_faces: Vec<FontFamilyInfo>,
-    /// One engine per requested family string, shared so glyph caches persist across draw calls.
+    /// Cached [`FontEngine`] instances keyed by requested family and style.
     pub(super) engines: HashMap<String, FontEngine>,
-    /// Faces built from `Font::font_data`, so a draw or metrics call does not re-parse the font.
-    ///
-    /// Weak, so the cache never pins a (possibly huge) font blob: once every engine using a face is
-    /// dropped the face and its data are released. Keyed by the data buffer's address and length,
-    /// which stay unique for as long as the face (which owns the data) is alive.
-    ///
-    /// The draw and metrics paths drop their engines after every call, so the last few faces are also
-    /// held strongly ([`RECENT_MEMORY_FACES`], most recent last) to avoid re-parsing (and, on Windows,
-    /// re-registering with DirectWrite) on each draw.
+    /// Bounded strong-reference ring keeping the most recent in-memory faces alive across calls.
     pub(super) recent_memory_faces: Vec<SharedGlyphFace>,
+    /// Weak cache of in-memory faces keyed by buffer address, length, and style parameters.
     pub(super) memory_faces: Vec<MemoryFaceEntry>,
-    /// What the Windows fallback lookup resolved, see [`FallbackMemo`].
+    /// Memoized per-script Windows fallback lookups.
     #[cfg(windows)]
     fallback_memo: FallbackMemo,
-    /// Qt's registry of families and the families the primary requests resolved to (Linux).
+    /// Fontconfig-backed family registry and script fallback state on Linux/Unix.
     #[cfg(all(unix, not(target_os = "macos")))]
     linux: linux::LinuxFonts,
 }
 
-/// Bumped whenever the set of available fonts changes, so caches derived from font data
-/// (e.g. text advance widths) know to drop their entries.
+/// Monotonic counter incremented whenever available fonts or global hinting/DPR settings change.
 pub(super) static FONT_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Current font-set generation; changes whenever a search path or an in-memory font is added.
+/// Returns the current font-set generation counter.
 pub fn font_generation() -> u64 {
     FONT_GENERATION.load(Ordering::Acquire)
 }
-/// `QGuiApplication::devicePixelRatio()` as bits of an `f32`; the highest ratio of any screen.
+
+/// Application device pixel ratio stored as `f32::to_bits`.
 static APPLICATION_DPR_BITS: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 
-/// The ratio Qt's Windows font database consults (`qApp->devicePixelRatio()`).
+/// Returns the recorded application device pixel ratio.
 pub fn application_device_pixel_ratio() -> f32 {
     f32::from_bits(APPLICATION_DPR_BITS.load(Ordering::Relaxed))
 }
 
-/// Records the application's device pixel ratio (the highest of all screens, as
-/// `QGuiApplication::devicePixelRatio()` reports it). Widths measured under the previous value are
-/// dropped.
+/// Updates the application device pixel ratio and bumps [`font_generation`] if it changed.
 pub fn set_application_device_pixel_ratio(dpr: f32) {
-    if APPLICATION_DPR_BITS.swap(dpr.to_bits(), Ordering::Relaxed) != dpr.to_bits() {
+    let bits = dpr.to_bits();
+    if APPLICATION_DPR_BITS.swap(bits, Ordering::Relaxed) != bits {
         FONT_GENERATION.fetch_add(1, Ordering::Relaxed);
     }
 }
 
-/// Whether text is laid out as Qt's DirectWrite font engine lays it out for a device pixel ratio
-/// other than 1 (`qFuzzyCompare`): vertical or no hinting, fractional advances and sub-pixel glyph
-/// positions. Qt's Windows platform plugin creates its DirectWrite engine at every ratio
-/// (measured against PySide6
-/// 6.11.2 and 6.12.0, including a ratio of exactly 1); at a ratio of 1 the default hinting
-/// preference resolves to full hinting (`determineHinting`), which rounds advances and has no
-/// sub-pixel positions. The GDI font database, whose `useDirectWrite`
-/// picks DirectWrite by ratio, is only used with `windows:fontengine=gdi`; a real GDI engine
-/// differs again, e.g. in `averageCharWidth` (`tmAveCharWidth`), and is not modelled.
+/// Returns `true` when the application device pixel ratio differs from `1.0` (fractional scale),
+/// enabling sub-pixel glyph positioning and fractional advances in DirectWrite layout.
 pub fn uses_directwrite_engine() -> bool {
     let dpr = f64::from(application_device_pixel_ratio());
     (dpr - 1.0).abs() * 1_000_000_000_000.0 > dpr.min(1.0).abs()
 }
 
-/// Whether text layout keeps the fractional advances and offsets the font engine reports instead of
-/// rounding them to whole pixels (`QTextEngine::shapeTextWithHarfbuzzNG`:
-/// `!supportsHorizontalSubPixelPositions()`): Qt's DirectWrite engine (see
-/// [`uses_directwrite_engine`]) and its CoreText engine, which always positions at sub-pixels.
+/// Returns `true` when text layout preserves fractional 26.6 advances and sub-pixel offsets rather
+/// than rounding them to whole pixels.
 ///
-/// Off macOS this is exactly [`uses_directwrite_engine`], independent of the hinting preference:
-/// [`font_has_subpixel_positions`], which the line metrics follow, is `true` for FreeType with light
-/// hinting and for any font preferring no hinting, but layout advances never followed it.
+/// CoreText on macOS always uses sub-pixel positioning; on other platforms this follows
+/// [`uses_directwrite_engine`].
 pub(crate) fn layout_has_subpixel_advances() -> bool {
     cfg!(target_os = "macos") || uses_directwrite_engine()
 }
 
-/// Font hinting style matching Qt's the glyph backend.
+/// Glyph hinting style for rasterization and 26.6 fixed-point line metrics.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum HintStyle {
-    /// No hinting (`FT_LOAD_NO_HINTING`).
+    /// Unhinted glyph outlines.
     HintNone = 0,
-    /// Light/vertical hinting (`FT_LOAD_TARGET_LIGHT`, fontconfig `FC_HINT_SLIGHT` / `hintslight`).
+    /// Vertical / light hinting (fontconfig `hintslight`).
     #[default]
     HintLight = 1,
-    /// Medium hinting (`FT_LOAD_TARGET_NORMAL`, fontconfig `FC_HINT_MEDIUM`).
+    /// Medium hinting (fontconfig `hintmedium`).
     HintMedium = 2,
-    /// Full hinting (`FT_LOAD_TARGET_NORMAL`, fontconfig `FC_HINT_FULL` / `hintfull`).
+    /// Full grid-fitted hinting (fontconfig `hintfull`).
     HintFull = 3,
 }
 
@@ -287,20 +264,18 @@ static DEFAULT_HINT_STYLE: AtomicU8 = AtomicU8::new(initial_default_hint_style_u
 
 const fn initial_default_hint_style_u8() -> u8 {
     if cfg!(target_os = "macos") {
-        0 // HintNone (CoreText always uses sub-pixel positioning)
+        0
     } else if cfg!(windows) {
-        3 // HintFull (DirectWrite full hinting at ratio 1 / ftInitialDefaultHintStyle on Windows)
+        3
     } else {
-        1 // HintLight (FreeType default on Linux: fontconfig hintslight desktop standard)
+        1
     }
 }
 
-/// Process-wide default hinting style (Qt the glyph backend).
+/// Returns the process-wide default hinting style.
 ///
-/// On Linux/FreeType this defaults to [`HintStyle::HintLight`], matching fontconfig's standard
-/// desktop default (`hintslight`). On Windows it defaults to
-/// [`HintStyle::HintFull`] (DirectWrite full hinting at ratio 1). On macOS it
-/// is [`HintStyle::HintNone`].
+/// Defaults to [`HintStyle::HintLight`] on Linux/Unix, [`HintStyle::HintFull`] on Windows, and
+/// [`HintStyle::HintNone`] on macOS.
 pub fn default_hint_style() -> HintStyle {
     match DEFAULT_HINT_STYLE.load(Ordering::Acquire) {
         0 => HintStyle::HintNone,
@@ -311,17 +286,16 @@ pub fn default_hint_style() -> HintStyle {
     }
 }
 
-/// Sets the process-wide default hinting style.
+/// Sets the process-wide default hinting style and bumps [`font_generation`] on change.
 pub fn set_default_hint_style(style: HintStyle) {
     if DEFAULT_HINT_STYLE.swap(style as u8, Ordering::AcqRel) != style as u8 {
         FONT_GENERATION.fetch_add(1, Ordering::Release);
     }
 }
 
-/// The hint style a face for a font with `preference` is built for: `defaultHintStyleFromMatch`
-/// with the process-wide default in place of fontconfig's
-/// `hintstyle`. Only the FreeType-role backend of Linux and the other Unix systems but macOS
-/// hints; elsewhere every preference shares one face ([`HintStyle::default`]).
+/// Maps a [`HintingPreference`] to the effective [`HintStyle`] for face construction.
+/// Only Linux/Unix FreeType backends vary face construction by hint style; Windows and macOS
+/// share a single face across hinting preferences.
 pub(crate) fn face_hint_style(preference: HintingPreference) -> HintStyle {
     if !cfg!(all(unix, not(target_os = "macos"))) {
         return HintStyle::default();
@@ -334,20 +308,8 @@ pub(crate) fn face_hint_style(preference: HintingPreference) -> HintStyle {
     }
 }
 
-/// Whether `font`'s engine supports sub-pixel glyph positions under its hinting preference and
-/// platform rules (the glyph backend).
-///
-/// When `true`, line metrics (ascent, descent, leading) remain fractional 26.6 values.
-/// When `false`, line metrics are rounded to whole pixels ([`LineMetrics::rounded`]), with
-/// leading taking up the difference.
-///
-/// - **macOS (CoreText):** always `true` (`CoreText subpixel positioning`,
-///   CoreText does not round line metrics regardless of hinting preference).
-/// - **Windows (DirectWrite):** `true` at ratio != 1.0 (sub-pixel / asymmetric), `false` at ratio 1.0
-///   (full hinting) under default hinting.
-/// - **Linux / FreeType:** `true` when the effective hint style is [`HintStyle::HintLight`]
-///   (`hintslight`, the Linux desktop default) or [`HintStyle::HintNone`], or when ratio != 1.0;
-///   `false` only for [`HintStyle::HintFull`] or [`HintStyle::HintMedium`] at ratio 1.0.
+/// Returns `true` when `font` uses sub-pixel glyph positioning and retains fractional 26.6
+/// fixed-point line metrics rather than rounding them to whole pixels via [`LineMetrics::rounded`].
 pub fn font_has_subpixel_positions(font: &Font) -> bool {
     if cfg!(target_os = "macos") {
         return true;
@@ -359,11 +321,8 @@ pub fn font_has_subpixel_positions(font: &Font) -> bool {
     }
 }
 
-/// Whether the default font engine at the current device pixel ratio has sub-pixel positions
-/// under default hinting preference ([`font_has_subpixel_positions`]).
-///
-/// Explicitly keeps `cfg!(target_os = "macos")` so standalone callers without a [`Font`] reference
-/// consistently observe CoreText's platform behavior.
+/// Returns `true` when the default font engine at the current device pixel ratio uses sub-pixel
+/// glyph positions under default hinting preference.
 pub fn engine_has_subpixel_positions() -> bool {
     cfg!(target_os = "macos")
         || uses_directwrite_engine()
@@ -373,32 +332,25 @@ pub fn engine_has_subpixel_positions() -> bool {
         )
 }
 
-/// Process-wide font database shared by the painter and font-selection widgets.
+/// Process-wide font database shared across rendering and font-selection widgets.
 static GLOBAL_FONT_DATABASE: Mutex<Option<FontDatabase>> = Mutex::new(None);
 
-/// Runs `f` with the process-wide font database, creating it on first use.
-///
-/// Mirrors Qt's static `QFontDatabase` API: fonts registered here are visible to
-/// text rendering and to widgets such as `FontComboBox`.
+/// Executes `f` with exclusive access to the process-wide [`FontDatabase`], initializing it on
+/// first use.
 pub fn with_global_font_database<R>(f: impl FnOnce(&mut FontDatabase) -> R) -> R {
     let mut guard = GLOBAL_FONT_DATABASE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     f(guard.get_or_insert_with(FontDatabase::new))
 }
-/// Resolves the primary font engine and its platform-aware fallback chain (`multi-engine fallback chain` equivalent)
-/// using the process-wide global font database.
+
+/// Resolves the primary font engine and its platform fallback chain using the global database.
 pub fn resolve_font_engines_global(font: &Font) -> Vec<FontEngine> {
     with_global_font_database(|db| db.resolve_font_engines(font))
 }
 
-/// What the primary face of `font` reports at its size: its [`LineMetrics`] and
-/// the glyph backend (see [`GlyphFace::line_metrics`] and
-/// [`GlyphFace::average_char_width`]). A font carrying in-memory data is measured from that data,
-/// whichever platform backend parsed it. Both are `None` when no face resolves.
-///
-/// [`GlyphFace::line_metrics`]: crate::text::glyph_face::GlyphFace::line_metrics
-/// [`GlyphFace::average_char_width`]: crate::text::glyph_face::GlyphFace::average_char_width
+/// Returns the primary face's [`LineMetrics`] and average character width at `font.size`, or
+/// `(None, None)` if no face resolves.
 pub fn primary_face_metrics(font: &Font) -> (Option<LineMetrics>, Option<f32>) {
     with_global_font_database(|db| match db.primary_face(font) {
         Some(face) => (
@@ -409,9 +361,7 @@ pub fn primary_face_metrics(font: &Font) -> (Option<LineMetrics>, Option<f32>) {
     })
 }
 
-/// Cap height in pixels of the face `font` resolves to (see [`GlyphFace::cap_height`]).
-///
-/// [`GlyphFace::cap_height`]: crate::text::glyph_face::GlyphFace::cap_height
+/// Returns the cap height in pixels of the face `font` resolves to.
 pub fn primary_face_cap_height(font: &Font) -> Option<f32> {
     with_global_font_database(|db| {
         db.load_font_styled(&font.family, FaceStyle::of(font), font.style_hint)
@@ -422,29 +372,12 @@ pub fn primary_face_cap_height(font: &Font) -> Option<f32> {
     })
 }
 
-/// Like [`resolve_font_engines_global`], but loads the fallback fonts only when `text` needs them.
-///
-/// Parsing a CJK/emoji fallback can cost hundreds of ms (and hundreds of MB) with an eager backend,
-/// and the fallbacks are only ever consulted for characters the primary font has no glyph for
-/// (`GlyphLayout::partition_into_runs`). Text the primary font fully covers is therefore shaped
-/// with the primary engine alone; anything else gets the same full chain as before.
+/// Resolves the primary font engine and only the fallback engines required to cover `text`.
 pub fn resolve_font_engines_for_text_global(font: &Font, text: &str) -> Vec<FontEngine> {
     with_global_font_database(|db| db.resolve_font_engines_for_text(font, text))
 }
 
-/// Substitute font family for a style hint on Windows, matching Qt 6 / reference behavior dev
-///
-/// On Windows, when a requested font family is not installed, Qt resolves the
-/// style hint to a platform substitute family:
-/// - `Times` / `Serif` -> "Times New Roman"
-/// - `Courier` / `TypeWriter` / `Monospace` -> "Courier New"
-/// - `Cursive` -> "Comic Sans MS"
-/// - `Fantasy` -> "Impact"
-/// - `Decorative` / `OldEnglish` -> "Old English"
-/// - `Helvetica` / `SansSerif` -> "Arial"
-/// - `System` / `AnyStyle` (and every other value) -> "Tahoma"
-///
-/// Non-Windows platforms (macOS/Linux) retain their previous fallback behavior.
+/// Returns the Windows substitute family name for `hint` when a requested family is unavailable.
 #[cfg(windows)]
 pub fn family_for_style_hint(hint: StyleHint) -> &'static str {
     match hint {
@@ -458,20 +391,7 @@ pub fn family_for_style_hint(hint: StyleHint) -> &'static str {
     }
 }
 
-/// Substitute font family for a style hint on macOS matching Qt 6 / reference behavior dev
-/// (specifically `descriptorForStyle` L691-706).
-///
-/// On macOS, when a requested font family is not installed, Qt resolves the style hint:
-/// - `SansSerif` (`Helvetica`) -> "Helvetica"
-/// - `Serif` (`Times`) -> "Times New Roman"
-/// - `Monospace` -> "Menlo"
-/// - `Cursive` -> "Apple Chancery"
-/// - `Fantasy` -> "Zapfino"
-/// - `TypeWriter` (`Courier`) -> "American Typewriter"
-/// - `AnyStyle` / `System` -> `None` from this pure table (Qt resolves them to the system UI font
-///   via `CTFontCreateUIFontForLanguage(kCTFontUIFontSystem)`; ferrokit resolves them to
-///   the system UI font through CoreText in `load_font_styled`)
-/// - others -> `None` [inferred]
+/// Returns the macOS substitute family name for `hint` when a requested family is unavailable.
 #[cfg(target_os = "macos")]
 pub fn family_for_style_hint(hint: StyleHint) -> Option<&'static str> {
     match hint {
@@ -485,6 +405,7 @@ pub fn family_for_style_hint(hint: StyleHint) -> Option<&'static str> {
         StyleHint::OldEnglish => None,
     }
 }
+
 #[cfg(target_os = "macos")]
 fn query_system_ui_font_path() -> Option<std::path::PathBuf> {
     #[link(name = "CoreText", kind = "framework")]
@@ -512,7 +433,7 @@ fn query_system_ui_font_path() -> Option<std::path::PathBuf> {
         fn CFRelease(cf: *const std::ffi::c_void);
     }
 
-    // SAFETY: standard CoreText/CoreFoundation calls to get the file path of kCTFontUIFontSystem (2).
+    // SAFETY: Standard CoreText/CoreFoundation calls to query kCTFontUIFontSystem (2) URL.
     unsafe {
         let font = CTFontCreateUIFontForLanguage(2, 0.0, std::ptr::null());
         if font.is_null() {
@@ -540,19 +461,7 @@ fn query_system_ui_font_path() -> Option<std::path::PathBuf> {
     }
 }
 
-/// Fontconfig generic family for a style hint matching Qt 6 / reference behavior dev
-/// (`getFcFamilyForStyleHint`).
-///
-/// In Qt, when `styleHint == QFont::AnyStyle && fixedPitch`, Qt substitutes `QFont::TypeWriter`
-/// before calling `fallbacksForFamily` (2776-2778`).
-///
-/// Mappings:
-/// - `SansSerif` (`Helvetica`) -> "sans-serif"
-/// - `Serif` (`Times`) -> "serif"
-/// - `TypeWriter` (`Courier`) / `Monospace` -> "monospace"
-/// - `Cursive` -> "cursive"
-/// - `Fantasy` -> "fantasy"
-/// - others (`AnyStyle`, `System`, `OldEnglish`) -> `None`
+/// Maps `hint` to the corresponding fontconfig generic family name.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn fc_family_for_style_hint(hint: StyleHint) -> Option<&'static str> {
     match hint {
@@ -565,25 +474,23 @@ pub fn fc_family_for_style_hint(hint: StyleHint) -> Option<&'static str> {
     }
 }
 
-/// Substitute font family for a style hint on Linux/Unix platforms matching Qt's
-/// `getFcFamilyForStyleHint`.
+/// Returns the Linux/Unix substitute generic family name for `hint`.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn family_for_style_hint(hint: StyleHint) -> Option<&'static str> {
     fc_family_for_style_hint(hint)
 }
 
-/// Returns whether fontconfig runtime library is available.
+/// Returns whether the fontconfig runtime library is available.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn is_fontconfig_available() -> bool {
     crate::text::fontconfig_ffi::is_available()
 }
 
-/// Qt's Linux font database (`fontconfig catalog`): the registry of families, the family a
-/// request resolves to and the fallback fonts per script.
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
-/// The fallback families Qt lists for `family` (`fallbacksForFamily` of its font database) from the
-/// process-wide database, for tests that derive what a missing family resolves to.
+
+/// Queries fontconfig fallback families for `family`, `italic`, and `hint` from the global
+/// database.
 #[cfg(all(test, unix, not(target_os = "macos")))]
 pub(crate) fn query_fontconfig_fallbacks(
     family: &str,
@@ -602,25 +509,23 @@ pub(crate) fn query_fontconfig_fallbacks(
 }
 
 impl FontDatabase {
-    /// Creates a new font database and preloads default fonts.
+    /// Creates a new [`FontDatabase`] configured with platform default search paths and preloads
+    /// common system fonts.
     pub fn new() -> Self {
         let _t = crate::startup_trace::span(|| "FontDatabase::new".into());
         let mut search_paths = Vec::new();
 
         #[cfg(target_os = "windows")]
         {
-            if let Ok(windir) = std::env::var("WINDIR") {
-                search_paths.push(PathBuf::from(windir).join("Fonts"));
-            } else {
-                search_paths.push(PathBuf::from("C:\\Windows\\Fonts"));
-            }
+            let fonts_dir = std::env::var("WINDIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from("C:\\Windows"))
+                .join("Fonts");
+            search_paths.push(fonts_dir);
         }
 
         #[cfg(not(target_os = "windows"))]
         {
-            // fontconfig's default directories (fonts.conf: /usr/share/fonts,
-            // /usr/local/share/fonts, $XDG_DATA_HOME/fonts, ~/.fonts), which Qt's
-            // fontconfig catalog scans on Linux, plus the macOS system/user font folders.
             search_paths.push(PathBuf::from("/usr/share/fonts"));
             search_paths.push(PathBuf::from("/usr/local/share/fonts"));
             search_paths.push(PathBuf::from("/System/Library/Fonts"));
@@ -659,7 +564,7 @@ impl FontDatabase {
         db
     }
 
-    /// Adds a directory to the font search paths.
+    /// Appends `path` to the font directory search list and invalidates cached directory scans.
     pub fn add_search_path<P: AsRef<Path>>(&mut self, path: P) {
         self.search_paths.push(path.as_ref().to_path_buf());
         self.system_faces = None;
@@ -668,7 +573,7 @@ impl FontDatabase {
         FONT_GENERATION.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Registers a custom font from memory.
+    /// Registers an in-memory font under `family` and returns its parsed face.
     pub fn add_font_from_memory(
         &mut self,
         family: &str,
@@ -678,8 +583,6 @@ impl FontDatabase {
         let hint_style = face_hint_style(HintingPreference::PreferDefaultHinting);
         let font_arc = parse_face_with_hint_style(&shared, 0, hint_style)
             .map_err(|e| format!("Failed to parse font from memory: {e}"))?;
-        // Faces of this font for other hint styles are built from the same data (see
-        // `load_font_styled`); this one is found there too.
         self.memory_faces.push((
             memory_face_key(&shared, hint_style, 400, false),
             Arc::downgrade(&font_arc),
@@ -707,10 +610,8 @@ impl FontDatabase {
         Ok(font_arc)
     }
 
-    /// Sorted, de-duplicated family names of every installed and application font
-    /// (the font database). On Linux that is Qt's registry: the families fontconfig lists
-    /// (a family a font gives a second name and style, such as "DejaVu Sans Condensed", is one
-    /// too) and the generic `Monospace`, `Sans Serif` and `Serif`.
+    /// Returns sorted, case-insensitively deduplicated family names of all known system and
+    /// application fonts.
     pub fn families(&mut self) -> Vec<String> {
         #[cfg(all(unix, not(target_os = "macos")))]
         return self.registry_families();
@@ -718,21 +619,21 @@ impl FontDatabase {
         self.collect_families(|_| true)
     }
 
-    /// Families whose faces are all fixed-pitch (the font database filter).
+    /// Returns sorted family names whose faces are all fixed-pitch.
     pub fn monospaced_families(&mut self) -> Vec<String> {
-        let fixed: Vec<String> = self.collect_families(|face| face.fixed_pitch);
+        let fixed = self.collect_families(|face| face.fixed_pitch);
         fixed
             .into_iter()
             .filter(|family| self.is_fixed_pitch(family))
             .collect()
     }
 
-    /// Families with at least one proportional (non fixed-pitch) face.
+    /// Returns sorted family names that have at least one proportional face.
     pub fn proportional_families(&mut self) -> Vec<String> {
         self.collect_families(|face| !face.fixed_pitch)
     }
 
-    /// Returns `true` if a family with this name (case-insensitive) is installed or registered.
+    /// Returns `true` if `family` (case-insensitive) is installed or registered.
     pub fn has_family(&mut self, family: &str) -> bool {
         #[cfg(all(unix, not(target_os = "macos")))]
         if self.registry_has_family(family) {
@@ -742,21 +643,21 @@ impl FontDatabase {
             .any(|face| face.family.eq_ignore_ascii_case(family))
     }
 
-    /// Returns `true` if every known face of `family` is fixed-pitch (the font database).
+    /// Returns `true` if every known face of `family` is fixed-pitch.
     pub fn is_fixed_pitch(&mut self, family: &str) -> bool {
-        let mut matched = false;
+        let mut found_any = false;
         for face in self.faces() {
             if face.family.eq_ignore_ascii_case(family) {
                 if !face.fixed_pitch {
                     return false;
                 }
-                matched = true;
+                found_any = true;
             }
         }
-        matched
+        found_any
     }
 
-    /// Every face known to the database (system fonts plus application fonts).
+    /// Iterates over all system and application faces, lazily populating the system index.
     pub(super) fn faces(&mut self) -> impl Iterator<Item = &FontFamilyInfo> {
         if self.system_faces.is_none() {
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -788,13 +689,12 @@ impl FontDatabase {
         names
     }
 
-    /// Loads the regular face of a family, caching the result.
+    /// Loads the regular face of `family`, caching the result.
     pub fn load_font(&mut self, family: &str) -> Option<SharedGlyphFace> {
         self.load_font_styled(family, FaceStyle::regular(), StyleHint::AnyStyle)
     }
 
-    /// The file of macOS's system UI font (`CTFontCreateUIFontForLanguage(kCTFontUIFontSystem)`),
-    /// read once and kept under a pseudo path that no real file has.
+    /// Reads and caches the macOS system UI font data under a synthetic path key.
     #[cfg(target_os = "macos")]
     pub(super) fn get_system_ui_font_data(&mut self) -> Option<SharedFontData> {
         let canonical = std::path::PathBuf::from(".applesystemuifont");
@@ -808,8 +708,7 @@ impl FontDatabase {
         Some(data)
     }
 
-    /// Whether `name` is a family of the system's or the application's fonts, and so one that
-    /// `load_font_styled` loads as itself rather than replaces by a substitute.
+    /// Returns `true` if `name` refers to an installed system family or an application font.
     pub(super) fn is_installed_family(&mut self, name: &str) -> bool {
         #[cfg(windows)]
         if let Some(catalog) = crate::text::directwrite_catalog::catalog() {
@@ -822,14 +721,9 @@ impl FontDatabase {
         self.has_family(name)
     }
 
-    /// The name of a comma separated family list (`'Consolas', monospace`) that is used, with its
-    /// face; `None` when `family` is not a list or none of its names loads. `internal state::
-    /// load` looks the first family up on its own (`findFont`, passes 1 and 2) and hands the others
-    /// on as `fallBackFamilies`, which the fallback pass (pass 4) tries in order before any
-    /// substitute (`fallbacksForFamily`): the first name that is an installed family wins, and only
-    /// when none is does the first name's substitute count. The generic names (`sans-serif`,
-    /// `serif`, `monospace`) are skipped. Everything keyed by the requested string (raw font data,
-    /// engines) has to follow this one choice, so it is made in one place.
+    /// Resolves a comma-separated CSS-style family list (e.g. `'Consolas', monospace`).
+    /// Prefers the first listed non-generic name that is installed; if none is installed, falls
+    /// back to the first non-generic name's substitute resolution.
     pub(super) fn load_first_listed(
         &mut self,
         family: &str,
@@ -855,7 +749,6 @@ impl FontDatabase {
                     continue;
                 }
                 if let Some(face) = self.load_font_styled(name, style, hint) {
-                    // The family list resolved to the family of the name that loaded.
                     #[cfg(all(unix, not(target_os = "macos")))]
                     self.copy_resolved_family(
                         &style.cache_key(&name.to_ascii_lowercase(), hint),
@@ -868,10 +761,8 @@ impl FontDatabase {
         None
     }
 
-    /// Loads the face of `family` nearest to `style` (the font database), caching the result.
-    /// A family without a face for that style yields its nearest one (e.g. regular for bold); on
-    /// Windows that face is then created with DirectWrite's bold or oblique simulation, as Qt
-    /// does ([`parse_face_for_request`]).
+    /// Loads the face of `family` closest to `style`, falling back to platform substitutes for `hint`
+    /// if `family` is not present.
     pub fn load_font_styled(
         &mut self,
         family: &str,
@@ -888,11 +779,6 @@ impl FontDatabase {
             return Some(Arc::clone(font));
         }
 
-        // Qt's DirectWrite database decides what a family name is: the typographic family names,
-        // the GDI-compatible names of styled faces ("Segoe UI Semibold"), the named instances of
-        // variable fonts, each with its styles and `bestStyle` (see `directwrite_catalog`). A name
-        // it does not know (a font only in a search path added by the caller) is searched for in
-        // the font files.
         #[cfg(windows)]
         if let Some((raw_data, face)) = self.load_catalog_font(&key, style) {
             self.cache.insert(style_key.clone(), Arc::clone(&face));
@@ -900,12 +786,11 @@ impl FontDatabase {
             return Some(face);
         }
 
-        // Linux: the family registry Qt builds from fontconfig decides what a family name is and
-        // which of its styles a request gets (see `font_database_linux`).
         #[cfg(all(unix, not(target_os = "macos")))]
         if let Some(found) = self.resolve_registered(family, style) {
             return Some(self.store_resolved(style_key, found));
         }
+
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         if let Some((raw_data, face)) = self.find_and_load_font_file(&key, style) {
             self.cache.insert(style_key.clone(), Arc::clone(&face));
@@ -913,9 +798,8 @@ impl FontDatabase {
             return Some(face);
         }
 
-        // An in-memory (application) font has a single face: use it for any style, built for the
-        // hint style asked for (and, on Windows, with DirectWrite's simulations for a weight or
-        // slant it lacks, as Qt does for an application font).
+        // Application fonts registered from memory carry a single buffer; re-parse for the
+        // requested hint style and (on Windows) simulated weight/slant.
         if let Some(face) = self.cache.get(&key).cloned() {
             let raw = self.raw_cache.get(&key).cloned();
             let face = raw
@@ -931,9 +815,6 @@ impl FontDatabase {
 
         #[cfg(windows)]
         {
-            // A family that is not there is replaced by the first family that exists of what Qt's
-            // fallback pass lists (font database matching, step 4): the family of the
-            // style hint, then the ones `extraTryFontsForFamily` names for the user's language.
             let hint_family = family_for_style_hint(hint);
             let catalog = crate::text::directwrite_catalog::catalog();
             let list = catalog.map(|catalog| {
@@ -948,7 +829,6 @@ impl FontDatabase {
                     ),
                 )
             });
-            // The list is walked as far as the first substitute that loads.
             let listed = catalog
                 .zip(list.as_deref())
                 .into_iter()
@@ -993,18 +873,12 @@ impl FontDatabase {
             }
         }
 
-        // A family that is not there is replaced by the first family fontconfig lists for it that
-        // exists (font database matching, step 4).
         #[cfg(all(unix, not(target_os = "macos")))]
         if let Some(found) = self.resolve_substitute(family, style, hint) {
             let own_key = style.cache_key(&found.family().to_ascii_lowercase(), hint);
             return Some(self.store_substitute(style_key, own_key, found));
         }
 
-        // Last resort on every non-Windows target: the pre-existing guess, which is not Qt's. On
-        // Linux it applies only when fontconfig is unavailable (or lists nothing loadable, and
-        // under Miri, which cannot call it). On macOS it applies only if CoreText fails to load
-        // the style hint substitute or system UI font.
         #[cfg(not(windows))]
         {
             if key != "segoe ui"
@@ -1021,20 +895,18 @@ impl FontDatabase {
         None
     }
 
-    /// Returns the raw binary font data of the regular face for OpenType shaping.
+    /// Returns the raw SFNT binary data of the regular face of `family`.
     pub fn get_raw_font_data(&mut self, family: &str) -> Option<SharedFontData> {
         self.get_raw_font_data_styled(family, FaceStyle::regular(), StyleHint::AnyStyle)
     }
 
-    /// Returns the raw binary font data of the face [`load_font_styled`](Self::load_font_styled) picks.
+    /// Returns the raw SFNT binary data of the face selected by [`load_font_styled`](Self::load_font_styled).
     pub fn get_raw_font_data_styled(
         &mut self,
         family: &str,
         style: FaceStyle,
         hint: StyleHint,
     ) -> Option<SharedFontData> {
-        // A family list has no entry of its own: its raw data is that of the name `load_font_styled`
-        // took from it, so the engine shapes with the face it measures with.
         if let Some((name, _)) = self.load_first_listed(family, style, hint) {
             return self.get_raw_font_data_styled(&name, style, hint);
         }
@@ -1046,7 +918,7 @@ impl FontDatabase {
         self.raw_cache.get(&key).cloned()
     }
 
-    /// Returns the raw binary font data by canonical or relative file path.
+    /// Returns the raw SFNT binary data for `path`, reading and caching it on first access.
     pub fn get_raw_font_data_by_path(&mut self, path: &Path) -> Option<SharedFontData> {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         if let Some(data) = self.file_cache.get(&canonical) {
@@ -1059,20 +931,18 @@ impl FontDatabase {
         None
     }
 
-    /// Returns the total bytes across all cached binary font files.
+    /// Returns the total byte count of all file buffers currently held in `file_cache`.
     pub fn total_raw_bytes(&self) -> usize {
         self.file_cache.values().map(|d| d.len()).sum()
     }
 
-    /// Returns the number of distinct font files cached in memory.
+    /// Returns the number of distinct font files currently cached in `file_cache`.
     pub fn cached_files_count(&self) -> usize {
         self.file_cache.len()
     }
 
-    /// Purges cached font data that is no longer referenced outside the database cache.
-    ///
-    /// Mirrors Qt's `QFontCache::decreaseCache`: inspects strong reference counts and
-    /// purges unused raw buffers from memory.
+    /// Releases cached font buffers and faces that have no external strong references, returning the
+    /// number of bytes freed from `file_cache`.
     pub fn cleanup_unused_fonts(&mut self) -> usize {
         self.engines.clear();
         self.recent_memory_faces.clear();
@@ -1090,7 +960,7 @@ impl FontDatabase {
         freed_bytes
     }
 
-    /// Preloads common default system fonts.
+    /// Preloads the first available default UI/monospace font family.
     pub(super) fn preload_default_fonts(&mut self) {
         let default_families = ["segoe ui", "arial", "consolas"];
         for fam in &default_families {
@@ -1103,10 +973,7 @@ impl FontDatabase {
         }
     }
 
-    /// The face Qt's DirectWrite font database resolves the family name `family_key` to: the
-    /// style of the registered family nearest to `style` (`bestStyle`), including the family
-    /// names of styled faces ("Segoe UI Semibold") and the named instances of variable fonts
-    /// ([`directwrite_catalog`](crate::text::directwrite_catalog)).
+    /// Resolves `family_key` through the DirectWrite catalog and parses the matched face/instance.
     #[cfg(windows)]
     pub(super) fn load_catalog_font(
         &mut self,
@@ -1139,8 +1006,8 @@ impl FontDatabase {
         Some((shared, face))
     }
 
-    /// Searches search paths for a font file matching family key, reusing existing
-    /// cached binary buffers from `file_cache` to eliminate redundant disk I/O and memory duplication.
+    /// Searches `search_paths` for a font file matching `family_key` and `style`, reusing cached
+    /// file buffers in `file_cache` when available.
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     pub(super) fn find_and_load_font_file(
         &mut self,
@@ -1177,16 +1044,14 @@ impl FontDatabase {
             other => {
                 let no_space = other.replace(' ', "");
                 vec![
-                    format!("{}.ttf", other),
-                    format!("{}.otf", other),
-                    format!("{}.ttf", no_space),
-                    format!("{}.otf", no_space),
+                    format!("{other}.ttf"),
+                    format!("{other}.otf"),
+                    format!("{no_space}.ttf"),
+                    format!("{no_space}.otf"),
                 ]
             }
         };
-        // A styled request first tries the family's bold/italic file by name (no directory scan),
-        // then the regular file: the nearest face, like the font database, for the
-        // families that ship no such variant. Families not known by name go to the face index.
+
         let candidate_filenames: Vec<String> = if style.weight == 400 && !style.italic {
             regular_filenames
         } else {
@@ -1203,48 +1068,47 @@ impl FontDatabase {
         for dir in &self.search_paths {
             for filename in &candidate_filenames {
                 let file_path = dir.join(filename);
-                if file_path.is_file() {
-                    let canonical = file_path
-                        .canonicalize()
-                        .unwrap_or_else(|_| file_path.clone());
-                    if let Some(shared) = self.file_cache.get(&canonical)
-                        && let Ok(face) = parse_face_for_request(
-                            shared,
-                            0,
-                            style.hint_style,
-                            style.weight,
-                            style.italic,
+                if !file_path.is_file() {
+                    continue;
+                }
+                let canonical = file_path
+                    .canonicalize()
+                    .unwrap_or_else(|_| file_path.clone());
+                if let Some(shared) = self.file_cache.get(&canonical)
+                    && let Ok(face) = parse_face_for_request(
+                        shared,
+                        0,
+                        style.hint_style,
+                        style.weight,
+                        style.italic,
+                    )
+                {
+                    return Some((shared.clone(), face));
+                }
+                let read = crate::startup_trace::span(|| format!("map {}", canonical.display()));
+                if let Ok(shared) = load_system_font_file(&canonical) {
+                    drop(read);
+                    let _p = crate::startup_trace::span(|| {
+                        format!(
+                            "parse_face {} ({} KB)",
+                            canonical.display(),
+                            shared.len() / 1024
                         )
-                    {
-                        return Some((shared.clone(), face));
-                    }
-                    let read =
-                        crate::startup_trace::span(|| format!("map {}", canonical.display()));
-                    if let Ok(shared) = load_system_font_file(&canonical) {
-                        drop(read);
-                        let _p = crate::startup_trace::span(|| {
-                            format!(
-                                "parse_face {} ({} KB)",
-                                canonical.display(),
-                                shared.len() / 1024
-                            )
-                        });
-                        if let Ok(face) = parse_face_for_request(
-                            &shared,
-                            0,
-                            style.hint_style,
-                            style.weight,
-                            style.italic,
-                        ) {
-                            self.file_cache.insert(canonical, shared.clone());
-                            return Some((shared, face));
-                        }
+                    });
+                    if let Ok(face) = parse_face_for_request(
+                        &shared,
+                        0,
+                        style.hint_style,
+                        style.weight,
+                        style.italic,
+                    ) {
+                        self.file_cache.insert(canonical, shared.clone());
+                        return Some((shared, face));
                     }
                 }
             }
         }
 
-        // Fall back to the family index (file names rarely match family names, e.g. "Times New Roman" -> times.ttf).
         if self.system_faces.is_none() {
             let _t = crate::startup_trace::span(|| {
                 format!("scan_font_directories (needed by {family_key:?})")
@@ -1252,8 +1116,6 @@ impl FontDatabase {
             self.system_faces = Some(scan_font_directories(&self.search_paths));
         }
         let (face_path, face_index) = {
-            // the font database: the face of the family with the smallest style distance
-            // (first one wins a tie).
             let face = self
                 .system_faces
                 .as_ref()?
@@ -1298,8 +1160,8 @@ impl FontDatabase {
 
 #[cfg(windows)]
 fn load_system_font_file(path: &Path) -> std::io::Result<SharedFontData> {
-    // SAFETY: system/catalog font files are immutable; `from_file_mmap` holds a
-    // `FILE_SHARE_READ`-only handle so concurrent writers are rejected while mapped.
+    // SAFETY: System/catalog font files are immutable; `from_file_mmap` opens with
+    // `FILE_SHARE_READ` so concurrent writes are disallowed while the mapping is live.
     unsafe { SharedFontData::from_file_mmap(path) }
 }
 
