@@ -433,7 +433,7 @@ impl KeyCombination {
     }
 }
 
-/// Maps a key to its display name (`QKeySequencePrivate::keyName`, portable text).
+/// Maps a key to its display name (`internal implementation`, portable text).
 pub fn key_name(key: u32) -> String {
     if key != 0 && key < qt_key::ESCAPE && key != qt_key::SPACE {
         return char::from_u32(key)
@@ -554,7 +554,7 @@ pub fn normalize_key(key: u32, modifiers: u32) -> (u32, bool) {
     (mapped, false)
 }
 
-/// Parses one combination such as `"Ctrl+Shift+S"` (`QKeySequencePrivate::decodeString`,
+/// Parses one combination such as `"Ctrl+Shift+S"` (`internal implementation`,
 /// portable text). Unrecognized text yields `qt_key::UNKNOWN`.
 pub fn decode_combination(text: &str) -> KeyCombination {
     let unknown = KeyCombination::new(qt_key::UNKNOWN, 0);
@@ -653,7 +653,7 @@ pub struct KeySequence {
 pub type QKeySequence = KeySequence;
 
 impl KeySequence {
-    /// Maximum number of chords in a sequence (`QKeySequencePrivate::MaxKeyCount`).
+    /// Maximum number of chords in a sequence (`internal implementation`).
     pub const MAX_KEY_COUNT: usize = 4;
 
     /// The empty sequence.
@@ -936,7 +936,7 @@ impl KeySequenceEdit {
         self.update();
     }
 
-    /// Ends the recording session and emits the result (`QKeySequenceEditPrivate::finishEditing`).
+    /// Ends the recording session and emits the result (`internal implementation`).
     pub fn finish_editing(&mut self) {
         self.reset_state();
         self.key_sequence_changed.emit(&self.key_sequence);

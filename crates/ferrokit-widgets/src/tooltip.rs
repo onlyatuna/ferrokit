@@ -45,7 +45,7 @@ pub const FALL_ASLEEP_DELAY_MS: u64 = 2000;
 pub const QUICK_WAKE_UP_DELAY_MS: u64 = 20;
 /// `QTipLabel::hideTip` waits this long before hiding.
 pub const HIDE_DELAY_MS: u64 = 300;
-/// `QPlatformCursor::size` default, 16x16. The tip itself uses
+/// `platform backend` default, 16x16. The tip itself uses
 /// [`cursor_size`]; this is the Qt value the hand-derived `place_tip` tests are written against.
 pub const CURSOR_SIZE: Size = Size {
     width: 16,

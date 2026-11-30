@@ -54,7 +54,7 @@ impl Alignment {
         self.0 & Self::VERTICAL_MASK != 0
     }
 
-    /// `QStyle::visualAlignment` / `QGuiApplicationPrivate::visualAlignment`
+    /// `QStyle::visualAlignment` / `internal implementation`
     /// : without a horizontal flag `AlignLeft` is assumed; a Left or
     /// Right flag without `AlignAbsolute` is mirrored under right-to-left and then made absolute.
     pub const fn visual(self, direction: LayoutDirection) -> Self {

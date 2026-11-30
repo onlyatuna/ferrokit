@@ -223,7 +223,7 @@ impl StorageInfo {
         }
     }
 
-    /// `QStorageInfoPrivate::retrieveVolumeInfo`: one
+    /// `internal implementation`: one
     /// statvfs; valid and ready only when it succeeds; sizes are block counts times the
     /// fragment size.
     #[cfg(not(windows))]

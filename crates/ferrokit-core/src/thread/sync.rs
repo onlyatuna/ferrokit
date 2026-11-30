@@ -526,7 +526,7 @@ impl Semaphore {
 ///
 /// Like Qt's, it counts the wake-ups it was asked for, so a spurious wake of the underlying
 /// condition variable is not reported as a wake-up (
-/// `QWaitConditionPrivate::wait`).
+/// `internal implementation`).
 pub struct WaitCondition {
     gate: StdMutex<WaitState>,
     cond: Condvar,

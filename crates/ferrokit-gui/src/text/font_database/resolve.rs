@@ -2,7 +2,7 @@
 use super::*;
 
 impl FontDatabase {
-    /// Resolves the primary font engine and its platform-aware fallback chain (`QFontEngineMulti` equivalent).
+    /// Resolves the primary font engine and its platform-aware fallback chain (`multi-engine fallback chain` equivalent).
     ///
     /// The resulting engines are ordered:
     /// 1. Primary requested font (or in-memory custom font if provided in `font.font_data`)
@@ -179,7 +179,7 @@ impl FontDatabase {
         }
     }
 
-    /// Qt's fallbacks on Windows (`QFontEngineMulti`, `DirectWrite font catalog::
+    /// Qt's fallbacks on Windows (`multi-engine fallback chain`, `DirectWrite font catalog::
     /// fallbacksForFamily`): each script item of `text` has its own list of fallback families,
     /// and a character the primary font lacks takes the first family of its item's list that has
     /// a glyph for it. The engines are loaded only as far as the text needs them, appended to
@@ -336,7 +336,7 @@ impl FontDatabase {
                     return false;
                 }
                 // Reuse the engine built for this exact request so its glyph caches survive across calls
-                // (Qt keeps one QFontEngine per font and caches glyphs in it). Keyed by the requested
+                // (Qt keeps one font engine per font and caches glyphs in it). Keyed by the requested
                 // family string and style, not by font: a CSS-style list such as "'Segoe UI', sans-serif"
                 // has no raw data while the plain name "Segoe UI" does, and the two shape differently
                 // (face metrics vs rustybuzz). A replaced font has a new Arc, so a stale entry is

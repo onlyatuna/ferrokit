@@ -1205,7 +1205,7 @@ fn test_modal_pump_without_event_loop_is_noop() {
 
 /// A native modal loop opened from a posted callback (`Menu::exec_popup` from
 /// `Timer::single_shot(0)`) is a nested event loop: Qt delivers posted events from it
-/// before the callback returns (`QMenuPrivate::exec` runs a an event loop,;
+/// before the callback returns (`internal implementation` runs a an event loop,;
 /// the core application re-enters).
 #[test]
 fn test_modal_pump_inside_a_posted_callback_delivers_events_before_it_returns() {

@@ -38,7 +38,7 @@ use crate::theme::ColorScheme;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 bitflags::bitflags! {
-    /// `QNativeInterface::Private::the Win32 platform backend`.
+    /// Windows dark mode handling flags.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct DarkModeHandling: u8 {
         /// `DarkModeWindowFrames`: top-level frames follow a dark scheme.
@@ -90,11 +90,9 @@ pub fn set_dark_mode_handling(handling: DarkModeHandling) {
 }
 
 /// Whether a window's frame should be dark under `scheme`: `Some(dark)` to set it, `None` to
-/// leave the frame alone: the window is frameless (`shouldApplyDarkFrame`,:
-/// 863-878, skips those, so nothing at all is written for them, neither a light nor a dark
-/// frame) or the application set the frame itself (`set_window_backdrop`). Otherwise the frame
-/// follows the scheme (the palette test of `shouldApplyDarkFrame` is left out: ferrokit has no
-/// palette change notification to re-run it on).
+/// leave the frame alone when the window is frameless (nothing at all is written for frameless
+/// windows, neither light nor dark) or the application set the frame itself
+/// (`set_window_backdrop`). Otherwise the frame follows the scheme.
 #[cfg(any(windows, test))]
 fn frame_should_be_dark(
     handling: DarkModeHandling,

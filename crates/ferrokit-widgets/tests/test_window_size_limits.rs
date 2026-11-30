@@ -165,8 +165,8 @@ fn a_minimum_of_no_maximum_is_no_minimum() {
 //
 // `WM_GETMINMAXINFO` only limits what the user drags: Windows does not apply it to a programmatic
 // resize of a `WS_POPUP` window (a layered popup's style). `QWidget` brings every requested geometry inside
-// the limits itself (`setGeometry_sys`,: maximum first, then minimum, so the
-// minimum wins), and so does `Window::set_geometry`/`set_geometry_silent`.
+// the limits itself (clamping maximum first, then minimum, so the minimum wins), and so does
+// `Window::set_geometry`/`set_geometry_silent`.
 
 fn geometry_of(w: &Window) -> (i32, i32, i32, i32) {
     let g = w.geometry();

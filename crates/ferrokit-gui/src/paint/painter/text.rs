@@ -115,7 +115,7 @@ impl<'a> Painter<'a> {
                 None => &engines[0],
             };
 
-            // Qt 6 parity (QWindowsFontEngineDirectWrite::alphaRGBMapForGlyph):
+            // Qt 6 parity (DirectWrite alpha/RGB glyph rendering):
             // Check if this glyph is an OpenType COLRv0/CPAL color glyph (e.g. Segoe UI Emoji)
             if let Some((color_metrics, color_pixmap)) =
                 engine.rasterize_color_glyph(glyph.glyph_id, font.size * dpr)
@@ -232,7 +232,7 @@ impl<'a> Painter<'a> {
             // Windows engines without sub-pixel positions blit at that floor too.
             let pen_x = (f64::from(px) * 64.0).trunc() as i64;
             // Qt draws LCD masks when ClearType is on and the face has them
-            // (raster paint engine, `alphaRGBMapForGlyph`).
+            // (raster paint engine, `subpixel alpha glyph rasterization`).
             let lcd_glyph = lcd_lut
                 .as_ref()
                 .and_then(|_| engine.rasterize_lcd_glyph_at(glyph.glyph_id, font.size, dpr, pen_x));

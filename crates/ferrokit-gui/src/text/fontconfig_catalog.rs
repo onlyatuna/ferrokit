@@ -810,7 +810,7 @@ impl Registry {
         list
     }
 
-    /// `QFontEngineMultiFontConfig::shouldLoadFontEngineForCharacter`: whether the font
+    /// `fontconfig fallback character coverage check`: whether the font
     /// fontconfig matches to the fallback family `name` has `ch`; true when it cannot tell.
     pub fn fallback_may_have(&mut self, name: &str, ch: char) -> bool {
         if !self.fontconfig {

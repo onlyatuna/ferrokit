@@ -1333,7 +1333,7 @@ fn tree_origin<W: Widget + ?Sized>(w: &W) -> (Point, Point) {
 fn restack<W: Widget + ?Sized>(w: &W, to_top: bool) {
     let Some(parent) = w.parent_widget().and_then(|p| p.upgrade()) else {
         // A window root has no siblings: raising it orders its window among the top-level windows
-        // (the widget -> `QPlatformWindow::raise`). Lowering a window is not offered.
+        // (the widget -> `platform backend`). Lowering a window is not offered.
         if to_top && let Some(window) = crate::window::window_id_if_root(w) {
             crate::window::raise_window(window);
         }

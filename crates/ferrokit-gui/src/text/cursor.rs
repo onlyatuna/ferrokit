@@ -60,11 +60,11 @@ pub struct TextCursor {
     pub(crate) anchor: usize,
     /// Default character format applied when typing.
     pub(crate) char_format: TextCharFormat,
-    /// Target x of repeated `Up`/`Down` (`QTextCursorPrivate::x`).
+    /// Target x of repeated `Up`/`Down` (`internal implementation`).
     pub(crate) sticky: StickyColumn,
 }
 
-/// Target x coordinate kept across consecutive vertical moves (`QTextCursorPrivate::x`). It is
+/// Target x coordinate kept across consecutive vertical moves (`internal implementation`). It is
 /// only honoured while the cursor still sits where the last vertical move left it, and every other
 /// cursor operation clears it. Compares equal always so cursor equality stays position/anchor/
 /// format, as `QTextCursor::operator==`.

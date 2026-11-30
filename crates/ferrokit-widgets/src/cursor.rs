@@ -15,7 +15,7 @@ impl Cursor {
     /// `QCursor::pos`: the pointer position in global (logical) desktop
     /// coordinates, queried from the window system (`GetCursorPos` on Windows) and mapped
     /// through the screen it is on. A backend that cannot query it reports the position of the
-    /// last mouse event (`QGuiApplicationPrivate::lastCursorPosition`), so mouse events a test
+    /// last mouse event (`internal implementation`), so mouse events a test
     /// feeds in are reflected; Qt documents the same fallback.
     pub fn pos() -> Point {
         match ferrokit_platform::platform().cursor().pos() {

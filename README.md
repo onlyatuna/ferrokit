@@ -63,10 +63,10 @@ cargo test --workspace
 
 `ferrokit-core`, `ferrokit-gui`, `ferrokit-platform`, and `ferrokit-widgets` are licensed under
 `LGPL-3.0-only`, see [LICENSE](LICENSE). `ferrokit-derive` and `ferrokit-model` are dual-licensed
-under `MIT OR Apache-2.0` ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)). ferrokit
-is derived from the design and behaviour of Qt, see [NOTICE](NOTICE) for the attribution. Qt is a
-registered trademark of The Qt Company Ltd. and its subsidiaries; this project is independent and is
-not affiliated with them.
+`MIT OR Apache-2.0` ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)). ferrokit is an
+independent Rust GUI toolkit targeting observable behavioral compatibility with Qt 6 APIs; see
+[NOTICE](NOTICE). Qt is a registered trademark of The Qt Company Ltd. and its subsidiaries; this
+project is independent and is not affiliated with them.
 
 Every Rust source file of the crates starts with an `SPDX-License-Identifier` line matching its
 crate's license (`LGPL-3.0-only` or `MIT OR Apache-2.0`). Unless you state otherwise, a contribution
