@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 pub mod macos;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod unix;
+#[cfg(windows)]
+mod win32;
 
 use std::path::PathBuf;
 
@@ -70,43 +74,29 @@ pub trait PlatformDialogs: Send + Sync {
 
     /// Whether this backend may safely execute dialogs on a background worker thread.
     ///
-    /// Returns `true` by default (`SystemDialogs` / `tinyfiledialogs`). Backends with main-thread
-    /// affinity (such as AppKit on macOS) override this to `false`.
+    /// Returns `true` by default (`SystemDialogs`). Backends with main-thread affinity (such as
+    /// AppKit on macOS) override this to `false`.
     fn runs_on_worker_thread(&self) -> bool {
         true
     }
 }
 
-/// Native dialog backend backed by `tinyfiledialogs`.
+#[cfg(target_os = "macos")]
+fn system_dialogs_run_on_worker() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_dialogs_run_on_worker() -> bool {
+    true
+}
+
+/// Native dialog backend backed by the host platform's native dialog APIs.
 ///
 /// Prefer the non-blocking `*_async` functions (or [`AsyncDialogs`]) from GUI threads so modal
 /// dialogs run on a worker thread without blocking the event loop.
 #[derive(Debug, Default)]
 pub struct SystemDialogs;
-
-impl SystemDialogs {
-    fn native_icon(icon: DialogIcon) -> tinyfiledialogs::MessageBoxIcon {
-        match icon {
-            DialogIcon::Info => tinyfiledialogs::MessageBoxIcon::Info,
-            DialogIcon::Warning => tinyfiledialogs::MessageBoxIcon::Warning,
-            DialogIcon::Error => tinyfiledialogs::MessageBoxIcon::Error,
-            DialogIcon::Question => tinyfiledialogs::MessageBoxIcon::Question,
-        }
-    }
-
-    fn filter_parts(filter: Option<&FileFilter>) -> Option<(Vec<&str>, &str)> {
-        filter.map(|filter| {
-            (
-                filter.patterns.iter().map(String::as_str).collect(),
-                filter.description.as_str(),
-            )
-        })
-    }
-}
-
-/// Serializes calls into `tinyfiledialogs`, which stores dialog results in an internal C static
-/// buffer that is not safe for concurrent access across worker threads.
-static TINYFILEDIALOGS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 impl PlatformDialogs for SystemDialogs {
     fn message_box(
@@ -116,35 +106,17 @@ impl PlatformDialogs for SystemDialogs {
         icon: DialogIcon,
         buttons: MessageBoxButtons,
     ) -> MessageBoxResult {
-        let icon = Self::native_icon(icon);
-        let _guard = ferrokit_core::poison::lock_unpoisoned(&TINYFILEDIALOGS_LOCK);
-        match buttons {
-            MessageBoxButtons::Ok => {
-                tinyfiledialogs::message_box_ok(title, message, icon);
-                MessageBoxResult::Ok
-            }
-            MessageBoxButtons::OkCancel => {
-                match tinyfiledialogs::message_box_ok_cancel(
-                    title,
-                    message,
-                    icon,
-                    tinyfiledialogs::OkCancel::Ok,
-                ) {
-                    tinyfiledialogs::OkCancel::Ok => MessageBoxResult::Ok,
-                    tinyfiledialogs::OkCancel::Cancel => MessageBoxResult::Cancel,
-                }
-            }
-            MessageBoxButtons::YesNo => {
-                match tinyfiledialogs::message_box_yes_no(
-                    title,
-                    message,
-                    icon,
-                    tinyfiledialogs::YesNo::No,
-                ) {
-                    tinyfiledialogs::YesNo::Yes => MessageBoxResult::Yes,
-                    tinyfiledialogs::YesNo::No => MessageBoxResult::No,
-                }
-            }
+        #[cfg(windows)]
+        {
+            win32::message_box(title, message, icon, buttons)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            unix::message_box(title, message, icon, buttons)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            COCOA_DIALOGS.message_box(title, message, icon, buttons)
         }
     }
 
@@ -154,14 +126,18 @@ impl PlatformDialogs for SystemDialogs {
         initial_path: &str,
         filter: Option<&FileFilter>,
     ) -> Option<PathBuf> {
-        let filter = Self::filter_parts(filter);
-        let _guard = ferrokit_core::poison::lock_unpoisoned(&TINYFILEDIALOGS_LOCK);
-        tinyfiledialogs::open_file_dialog(
-            title,
-            initial_path,
-            filter.as_ref().map(|(p, d)| (&p[..], *d)),
-        )
-        .map(PathBuf::from)
+        #[cfg(windows)]
+        {
+            win32::open_file(title, initial_path, filter)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            unix::open_file(title, initial_path, filter)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            COCOA_DIALOGS.open_file(title, initial_path, filter)
+        }
     }
 
     fn open_files(
@@ -170,14 +146,18 @@ impl PlatformDialogs for SystemDialogs {
         initial_path: &str,
         filter: Option<&FileFilter>,
     ) -> Option<Vec<PathBuf>> {
-        let filter = Self::filter_parts(filter);
-        let _guard = ferrokit_core::poison::lock_unpoisoned(&TINYFILEDIALOGS_LOCK);
-        tinyfiledialogs::open_file_dialog_multi(
-            title,
-            initial_path,
-            filter.as_ref().map(|(p, d)| (&p[..], *d)),
-        )
-        .map(|paths| paths.into_iter().map(PathBuf::from).collect())
+        #[cfg(windows)]
+        {
+            win32::open_files(title, initial_path, filter)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            unix::open_files(title, initial_path, filter)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            COCOA_DIALOGS.open_files(title, initial_path, filter)
+        }
     }
 
     fn save_file(
@@ -186,20 +166,37 @@ impl PlatformDialogs for SystemDialogs {
         initial_path: &str,
         filter: Option<&FileFilter>,
     ) -> Option<PathBuf> {
-        let filter = Self::filter_parts(filter);
-        let _guard = ferrokit_core::poison::lock_unpoisoned(&TINYFILEDIALOGS_LOCK);
-        tinyfiledialogs::save_file_dialog_with_filter(
-            title,
-            initial_path,
-            filter.as_ref().map(|(p, _)| &p[..]).unwrap_or(&[]),
-            filter.as_ref().map(|(_, d)| *d).unwrap_or("All files"),
-        )
-        .map(PathBuf::from)
+        #[cfg(windows)]
+        {
+            win32::save_file(title, initial_path, filter)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            unix::save_file(title, initial_path, filter)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            COCOA_DIALOGS.save_file(title, initial_path, filter)
+        }
     }
 
     fn select_folder(&self, title: &str, initial_path: &str) -> Option<PathBuf> {
-        let _guard = ferrokit_core::poison::lock_unpoisoned(&TINYFILEDIALOGS_LOCK);
-        tinyfiledialogs::select_folder_dialog(title, initial_path).map(PathBuf::from)
+        #[cfg(windows)]
+        {
+            win32::select_folder(title, initial_path)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            unix::select_folder(title, initial_path)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            COCOA_DIALOGS.select_folder(title, initial_path)
+        }
+    }
+
+    fn runs_on_worker_thread(&self) -> bool {
+        system_dialogs_run_on_worker()
     }
 }
 
