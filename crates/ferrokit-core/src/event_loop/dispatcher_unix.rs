@@ -90,8 +90,7 @@ impl TimerFd {
 }
 
 /// The kernel side of the Linux reactor: one `epoll` set that holds every descriptor of an
-/// enabled socket notifier and an `eventfd` that wakes a blocked `epoll_wait` (what Qt's
-/// the platform event dispatcher does with its thread-wakeup eventfd and `select`).
+/// enabled socket notifier and an `eventfd` that wakes a blocked `epoll_wait`.
 #[cfg(target_os = "linux")]
 mod linux_epoll {
     use super::SocketDescriptor;
@@ -789,8 +788,7 @@ mod tests {
     }
 
     /// Unregistering a stale notifier whose fd was reused does not remove the live notifier
-    /// registered for that fd (Qt the platform event dispatcher matches the
-    /// notifier itself).
+    /// registered for that fd (matching by notifier identity).
     #[test]
     fn test_unregistering_a_stale_notifier_keeps_the_live_one_for_a_reused_fd() {
         let dispatcher = UnixEventDispatcher::new();

@@ -32,8 +32,9 @@ pub trait EventDispatcherHandle: Send + Sync {
 }
 
 /// The thread-owned half of an event loop: implementations are not required to be `Send` or
-/// `Sync` (the Win32 one owns a window that only its creating thread may destroy). Other threads
-/// wake the loop through an [`EventDispatcherHandle`] from [`clone_handle`](Self::clone_handle).
+/// `Sync` (for example, the Win32 dispatcher owns a window that only its creating thread may
+/// destroy). Other threads wake the loop through an [`EventDispatcherHandle`] obtained from
+/// [`clone_handle`](Self::clone_handle).
 pub trait EventDispatcher {
     fn wake_up(&self);
     fn clone_handle(&self) -> Arc<dyn EventDispatcherHandle>;
@@ -54,14 +55,13 @@ pub trait EventDispatcher {
     /// Delivers due timers. Implementations lock `registry` only around bookkeeping, never while
     /// the timer event is sent, so a slot may stop or restart timers.
     fn send_timer_events(&self, registry: &Mutex<TimerRegistry>);
-    /// Starts polling the notifier's descriptor so it fires `activated` when the descriptor is
-    /// ready (the event dispatcher).
+    /// Starts polling the notifier's descriptor so it fires `activated` when ready.
     ///
-    /// Real descriptor polling exists on Linux only (an `epoll` set in the Unix dispatcher). A
-    /// dispatcher that cannot poll descriptors, which is every other platform (Windows, macOS and
-    /// the other Unix systems) and the default implementation, registers nothing and fails with
+    /// Real descriptor polling exists on Linux only (via an `epoll` set in the Unix dispatcher).
+    /// Dispatchers without descriptor polling—including Windows, macOS, other Unix systems, and
+    /// the default implementation—register nothing and return
     /// [`SocketNotifierError::Unsupported`](crate::event_loop::SocketNotifierError::Unsupported),
-    /// so a caller does not wait for an activation that never comes.
+    /// so callers do not wait for an activation that will never arrive.
     fn register_socket_notifier(
         &self,
         _notifier: &Arc<crate::event_loop::SocketNotifier>,
@@ -73,8 +73,7 @@ pub trait EventDispatcher {
     /// Stops polling the notifier's descriptor; a no-op for a notifier that
     /// [`register_socket_notifier`](Self::register_socket_notifier) did not register.
     fn unregister_socket_notifier(&self, _notifier: &Arc<crate::event_loop::SocketNotifier>) {}
-    /// The concrete dispatcher's type name, like Qt's
-    /// the class name of the thread's the event dispatcher instance.
+    /// Returns the concrete dispatcher's type name.
     fn class_name(&self) -> &'static str {
         std::any::type_name::<Self>()
     }
@@ -183,12 +182,11 @@ impl EventDispatcher for GenericEventDispatcher {
     }
 }
 
-/// Which creation path an event loop comes from, which decides its dispatcher, as in Qt:
-/// `Core` is `QThreadPrivate::createEventDispatcher` (worker threads and the core application,
-/// ); `Gui` is the platform plugin's
-/// dispatcher that `QGuiApplication` asks for. The thread does
-/// not matter. Only macOS has a separate GUI dispatcher in ferrokit (Cocoa); elsewhere both kinds get
-/// the platform's one dispatcher.
+/// Selects which dispatcher backend an event loop uses based on its creation path rather than
+/// the calling thread: `Core` is used by worker threads and core applications, while `Gui` is
+/// used by GUI application loops. Only macOS distinguishes the two (selecting the Cocoa
+/// dispatcher for `Gui` and the Unix dispatcher for `Core`); other platforms use their single
+/// native dispatcher for both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DispatcherKind {
     Core,
@@ -201,8 +199,7 @@ pub type DefaultEventDispatcher = super::dispatcher_win::Win32EventDispatcher;
 #[cfg(target_os = "linux")]
 pub type DefaultEventDispatcher = super::dispatcher_unix::UnixEventDispatcher;
 
-/// macOS: `Core` loops use the UNIX dispatcher (Qt's the platform event dispatcher), `Gui` loops the
-/// Cocoa one (`QCocoaEventDispatcher`).
+/// On macOS, `Core` loops use the Unix dispatcher and `Gui` loops use the Cocoa dispatcher.
 #[cfg(target_os = "macos")]
 pub type DefaultEventDispatcher = DarwinEventDispatcher;
 
@@ -317,11 +314,6 @@ pub fn create_dispatcher(kind: DispatcherKind) -> DefaultEventDispatcher {
     }
 }
 
-/// Qt picks the dispatcher by how the loop is created, not by the calling thread. Darwin
-/// `QThreadPrivate::createEventDispatcher` returns the platform event dispatcher
-/// for every thread with no main-thread check, and the core application uses that path too
-/// only `QGuiApplication` asks the platform plugin
-/// which on macOS creates `QCocoaEventDispatcher`.
 #[cfg(all(test, target_os = "macos"))]
 mod darwin_tests {
     use super::{DarwinEventDispatcher, DispatcherKind};
