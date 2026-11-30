@@ -253,19 +253,18 @@ impl Menu {
     }
 }
 
-/// tray activation reason, with Qt's values.
+/// System tray activation reason.
 ///
-/// Which reasons arrive depends on the platform engine, as in Qt:
+/// Which reasons arrive depends on the platform backend:
 /// - Windows (Win32 tray message handling): `Trigger` on a left click (`NIN_SELECT`),
-///   `DoubleClick`, `Context` (`WM_CONTEXTMENU`) and `MiddleClick`; never `Unknown`.
+///   `DoubleClick`, `Context` (`WM_CONTEXTMENU`), and `MiddleClick`; never `Unknown`.
 /// - macOS (status item activation): a status item click is classified by
 ///   `[NSApp currentEvent]`: click count 2 is `DoubleClick`, otherwise the middle button gives
-///   `MiddleClick`, the right button `Context` and anything else `Trigger`; `Unknown` is only
-///   the initial value Qt assigns before classifying. Not run on macOS.
-/// - Linux (`QStatusNotifierItemAdaptor`): the StatusNotifierItem methods `Activate`,
-///   `ContextMenu` and `SecondaryActivate` give `Trigger`, `Context` and `MiddleClick`; there is
-///   no `DoubleClick`. The item also answers the host's `org.freedesktop.DBus.Properties`
-///   reads and confirms its registration from the watcher's reply. Not run on Linux.
+///   `MiddleClick`, the right button `Context`, and anything else `Trigger`. Not run on macOS.
+/// - Linux (`StatusNotifierItem`): the D-Bus methods `Activate`, `ContextMenu`, and
+///   `SecondaryActivate` give `Trigger`, `Context`, and `MiddleClick`; there is no `DoubleClick`.
+///   The item also answers the host's `org.freedesktop.DBus.Properties` reads and confirms its
+///   registration from the watcher's reply. Not run on Linux.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(i32)]
 pub enum TrayActivation {
@@ -327,11 +326,9 @@ unsafe fn tray_window_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
             let event_type = (lparam & 0xFFFF) as u32;
             match event_type {
                 // Under NOTIFYICON_VERSION_4 the shell sends `NIN_SELECT` for a click and
-                // `WM_CONTEXTMENU` for the context menu; the raw button-up messages accompany them
-                // and Qt (Win32 tray message handling) does not act on those.
+                // `WM_CONTEXTMENU` for the context menu; ignore the accompanying raw button-up.
                 NIN_SELECT | NIN_KEYSELECT => {
-                    // The release that ends a double click is not a click (Qt:
-                    // the duplicate mouse-release suppression flag).
+                    // Suppress the click notification that follows a double click.
                     if shared.ignore_next_release.replace(false) {
                         return 0;
                     }
@@ -345,8 +342,7 @@ unsafe fn tray_window_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
                 }
                 WM_CONTEXTMENU => {
                     // Under NOTIFYICON_VERSION_4 `wParam` holds the anchor point in physical
-                    // desktop pixels (Qt: `GET_X_LPARAM(message.wParam)`), not where the cursor
-                    // is by now, and not the cursor at all for a menu opened with the keyboard.
+                    // desktop pixels (`GET_X_LPARAM` / `GET_Y_LPARAM`), not the current cursor.
                     let native = Point::new(
                         (wparam & 0xFFFF) as u16 as i16 as i32,
                         ((wparam >> 16) & 0xFFFF) as u16 as i16 as i32,
@@ -372,20 +368,18 @@ unsafe fn tray_window_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
                     return 0;
                 }
                 WM_MBUTTONUP => {
-                    // Win32 tray message handling: the only raw button message it acts on.
+                    // Middle-click is handled via raw WM_MBUTTONUP.
                     shared.on_activated.emit(&TrayActivation::MiddleClick);
                     return 0;
                 }
                 _ => {}
             }
         } else if msg == WM_CLOSE {
-            // Win32 tray message handling: the tray window is closed (session end, a
-            // `taskkill` without force) -> `handleApplicationTermination`, which sends the
-            // application a `Quit`; Qt then lets `DefWindowProc` destroy the window.
+            // Tray window closed (e.g. session end or non-forced taskkill): request quit and let
+            // `DefWindowProc` destroy the window.
             ferrokit_core::application::CoreApplication::quit();
         } else if msg == 0x0218 {
-            // WM_POWERBROADCAST. Qt has no suspend/resume event (it only handles PBT_POWERSETTINGCHANGE
-            // in); this is a ferrokit extension.
+            // WM_POWERBROADCAST: translate Win32 suspend/resume events.
             let power_event = match wparam as u32 {
                 0x0012 | 0x0007 => Some(crate::window_system_interface::PowerEvent::Resume),
                 0x0004 => Some(crate::window_system_interface::PowerEvent::Suspend),
@@ -760,11 +754,10 @@ impl TrayIcon {
         Some(f(menu))
     }
 
-    /// Shows the icon (`the system tray icon::setVisible(true)`). As in Qt (the Win32 platform backend
-    /// sets `m_visible` before it adds the icon, and ignores the result), the tray is visible from
-    /// here on even if the shell refuses the `NIM_ADD` (Explorer busy or not running yet): the
-    /// error is still returned so the caller can log it, but `is_visible` is `true` and
-    /// `TaskbarCreated` adds the icon again when the taskbar comes back.
+    /// Shows the tray icon. Sets `visible` before issuing `NIM_ADD` so `is_visible` is `true`
+    /// even if the shell temporarily refuses `NIM_ADD` (e.g., Explorer busy or restarting); the
+    /// error is still returned for logging, and `TaskbarCreated` re-adds the icon once the taskbar
+    /// returns.
     pub fn show(&mut self) -> Result<(), &'static str> {
         if self.shared.visible.get() {
             return Ok(());
@@ -773,9 +766,8 @@ impl TrayIcon {
         self.shared.send_notify_icon_message(NIM_ADD)
     }
 
-    /// Hides the icon (`the system tray icon::setVisible(false)`). As in Qt
-    /// (the Win32 platform backend sets `m_visible` before it deletes the icon), the tray is
-    /// hidden even if the shell refuses the `NIM_DELETE`, and `TaskbarCreated` no longer adds it.
+    /// Hides the tray icon. Sets `visible` to `false` before issuing `NIM_DELETE` so
+    /// `TaskbarCreated` will not re-add it even if the shell refuses `NIM_DELETE`.
     pub fn hide(&mut self) -> Result<(), &'static str> {
         self.set_balloon_icon(None);
         if !self.shared.visible.get() {
@@ -870,8 +862,7 @@ impl TrayIcon {
         &self.tooltip
     }
 
-    /// `the system tray icon::isSystemTrayAvailable`: Qt's Windows engine answers `true` without
-    /// looking for a taskbar (the Win32 platform backend).
+    /// Reports whether the Windows system tray is considered available (always `true`).
     pub fn is_system_tray_available() -> bool {
         true
     }
@@ -983,9 +974,7 @@ impl TrayIcon {
     /// The pixel size of the balloon icon made from a stock icon: `the Win32 platform backend
     /// refreshIconPixmapSizes` gives the style icon the sizes `SM_CXSMICON`, `SM_CXICON`,
     /// 1.5 x `SM_CXICON` and 8 x `SM_CXICON` (16, 32, 48 and 256 at 100% scaling), and
-    /// `actualSize(QSize(256, 256))` takes the first with at least that area, else the largest,
-    /// scaled down to fit 256 px. (Qt scales the extracted icon down; here it is extracted at the
-    /// final size.)
+    /// Picks the first standard stock icon size with area >= 256x256 (or the largest up to 256 px).
     fn stock_icon_size(small: i32, large: i32) -> u32 {
         [small, large, large + large / 2, 8 * large]
             .into_iter()
@@ -1114,10 +1103,9 @@ impl TrayIcon {
         result
     }
 
-    /// The balloon icon is made at `icon.actualSize(QSize(256, 256))` (as Qt), but never smaller
-    /// than the large icon size: the shell refuses `NIIF_USER | NIIF_LARGE_ICON` with a smaller
-    /// `hBalloonIcon` (documented as `SM_CXICON` x `SM_CYICON`; `Shell_NotifyIconW` failed for
-    /// 31 px and below, measured). Qt does not do this and does not look at the result.
+    /// The balloon icon is requested at `Size(256, 256)`, clamped up to at least the Win32 large
+    /// icon size (`SM_CXICON` x `SM_CYICON`): the shell refuses `NIIF_USER | NIIF_LARGE_ICON` with a
+    /// smaller `hBalloonIcon`.
     fn hicon_for_balloon(icon: &ferrokit_gui::image::Icon) -> Result<HICON, &'static str> {
         use ferrokit_gui::geometry::primitives::Size;
         use ferrokit_gui::image::{IconMode, IconState};

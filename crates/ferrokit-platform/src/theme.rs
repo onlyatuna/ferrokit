@@ -67,8 +67,8 @@ impl SchemeCore {
     }
 }
 
-/// The widget style Qt would pick on this platform. Style-sheet-driven widgets still draw
-/// some parts (menu arrows, check marks) through it.
+/// Native widget style for this platform. Style-sheet-driven widgets still draw some parts
+/// (menu arrows, check marks) through it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeStyle {
     /// `windows11` (Windows 11): Fluent icon font glyphs.
@@ -82,38 +82,34 @@ pub enum NativeStyle {
 }
 
 pub trait PlatformTheme: Send + Sync {
-    /// Which style Qt would use on this platform.
+    /// Native widget style for this platform.
     fn native_style(&self) -> NativeStyle {
         NativeStyle::Fusion
     }
-    /// platform theme `colorScheme`: the effective scheme, an application override included.
+    /// Effective color scheme, including any application override.
     fn color_scheme(&self) -> ColorScheme;
     /// Emitted with the new effective scheme whenever it changes, on the thread that noticed the
-    /// change (a window procedure, a D-Bus listener thread, the main thread for AppKit). It is
-    /// the platform half of `QStyleHints::colorSchemeChanged`; applications connect to
-    /// `GuiApplication::style_hints().color_scheme_changed()` instead, which is emitted on the
-    /// main thread.
+    /// change (a window procedure, a D-Bus listener thread, the main thread for AppKit).
+    /// Applications connect to `GuiApplication::style_hints().color_scheme_changed()` instead,
+    /// which is emitted on the main thread.
     fn theme_changed(&self) -> &Signal<ColorScheme>;
     /// Re-reads what the system exposes (called when the system says its settings changed).
     fn refresh(&self);
-    /// platform theme `requestColorScheme`: overrides the system scheme with `scheme`, or follows
-    /// the system again with [`ColorScheme::Unknown`]. Like the base class in Qt
-    /// the default ignores the request; every theme of this crate
+    /// Overrides the system scheme with `scheme`, or follows the system again with
+    /// [`ColorScheme::Unknown`]. The default ignores the request; every theme of this crate
     /// honours it.
     fn request_color_scheme(&self, scheme: ColorScheme) {
         let _ = scheme;
     }
-    /// Family of the system menu font (the system menu font), which Qt uses as the base
-    /// font of every `QMenu`. `None` when the platform has no such query.
+    /// Family of the system menu font. `None` when the platform has no such query.
     fn menu_font_family(&self) -> Option<String> {
         None
     }
-    /// How the system smooths text, which decides whether Qt draws glyphs as LCD (ClearType)
-    /// masks. Grey-scale (`TextSmoothing::OFF`) where Qt has no sub-pixel path.
+    /// How the system smooths text (LCD ClearType vs grey-scale).
     fn text_smoothing(&self) -> ferrokit_gui::text::smoothing::TextSmoothing {
         ferrokit_gui::text::smoothing::TextSmoothing::OFF
     }
-    /// platform theme `motionPreference`.
+    /// System reduced-motion preference.
     fn motion_preference(&self) -> ferrokit_gui::application::MotionPreference {
         ferrokit_gui::application::MotionPreference::NoPreference
     }
@@ -135,8 +131,7 @@ pub mod win32_theme {
             let theme = Self {
                 core: SchemeCore::new(Self::system_color_scheme()),
             };
-            // Qt reads the font smoothing state once, when the first painter starts
-            // (`QRasterPaintEngine::clearTypeFontsEnabled`, a function-local static).
+            // Initialize global text smoothing once at theme startup.
             ferrokit_gui::text::smoothing::set_text_smoothing(theme.text_smoothing());
             ferrokit_gui::application::set_system_motion_preference(theme.motion_preference());
             theme
@@ -437,20 +432,20 @@ pub mod cocoa_theme {
     /// `NSApp`, observed so that a change of the system appearance (or of `NSApp.appearance`)
     /// reaches `theme_changed`.
     ///
-    /// AppKit rules apply as in Qt: the appearance is read, and the observers are registered, on
-    /// the main thread (the application's: ferrokit's main thread, which need not be the OS main
-    /// thread; with no application yet, the OS main thread). A theme constructed elsewhere
-    /// registers them from the application's main thread when it gets to run an event (and
-    /// without an application, on a thread that is not the OS main thread, not at all: it then
-    /// updates only through [`refresh`](PlatformTheme::refresh), and says so on stderr). The
-    /// observers are removed when the theme is dropped, on the thread that registered them: a
-    /// theme dropped elsewhere posts the removal there (and leaks the observers if that thread's
-    /// loop is gone, rather than messaging AppKit from the wrong thread).
+    /// AppKit rules apply: the appearance is read, and the observers are registered, on
+    /// the main thread (ferrokit's main thread, which need not be the OS main thread; with no
+    /// application yet, the OS main thread). A theme constructed elsewhere registers them from
+    /// the application's main thread when it gets to run an event (and without an application, on
+    /// a thread that is not the OS main thread, not at all: it then updates only through
+    /// [`refresh`](PlatformTheme::refresh), and says so on stderr). The observers are removed when
+    /// the theme is dropped, on the thread that registered them: a theme dropped elsewhere posts
+    /// the removal there (and leaks the observers if that thread's loop is gone, rather than
+    /// messaging AppKit from the wrong thread).
     ///
-    /// Like the rest of this crate's AppKit code (`query_color_scheme`) the theme uses
-    /// `+[NSApplication sharedApplication]`, which creates `NSApp` if it does not exist yet; Qt
-    /// reads the `NSApp` its integration has already made. Only a program that wants a custom
-    /// `NSApplication` subclass has to create it before the first `platform()` call.
+    /// Like the rest of this crate's AppKit code (`query_color_scheme`), the theme uses
+    /// `+[NSApplication sharedApplication]`, which creates `NSApp` if it does not exist yet. Only
+    /// a program that wants a custom `NSApplication` subclass has to create it before the first
+    /// `platform()` call.
     ///
     /// **Not run on macOS by the author** (written on Windows): the observer registration and the
     /// appearance override are type-checked for `aarch64-apple-darwin` only.
@@ -1026,15 +1021,11 @@ pub mod unix_theme {
     /// The colour scheme on Linux and the other Unixes.
     ///
     /// Follows the XDG desktop portal's `org.freedesktop.appearance` `color-scheme` over D-Bus
-    /// (GNOME, KDE and others), including its `SettingChanged` signal, from a listener thread:
-    /// the XDG portal interface / the D-Bus settings listener.
-    /// When the portal has no preference (or there is none) the fallback decides: the theme name
-    /// of `GTK_THEME` (Qt's GNOME color scheme detection tests the GTK theme name for
-    /// "light" / "dark"); with neither the scheme is [`ColorScheme::Unknown`], as in Qt.
-    ///
-    /// **Extension, not in Qt:** the fallback also reads `gtk-3.0/settings.ini`
-    /// (`gtk-application-prefer-dark-theme`, which wins when set, and `gtk-theme-name`). It is
-    /// read at construction and by [`refresh`](PlatformTheme::refresh), not watched.
+    /// (GNOME, KDE and others), including its `SettingChanged` signal, from a listener thread.
+    /// When the portal has no preference (or there is none), the fallback checks `GTK_THEME`
+    /// for "light" / "dark", then `gtk-3.0/settings.ini` (`gtk-application-prefer-dark-theme`,
+    /// which wins when set, and `gtk-theme-name`, read at construction and by
+    /// [`refresh`](PlatformTheme::refresh)); with neither, the scheme is [`ColorScheme::Unknown`].
     ///
     /// Construction does not wait for the portal. The first [`color_scheme`](PlatformTheme::color_scheme)
     /// read waits up to 300 ms for the portal's answer to the start-up query (nothing when there is
@@ -1184,9 +1175,8 @@ pub mod unix_theme {
         Some(config.join("gtk-3.0").join("settings.ini"))
     }
 
-    /// What a `gtk-3.0/settings.ini` says (an extension, Qt does not read it):
-    /// `gtk-application-prefer-dark-theme=true` (or `1`) is Dark; else the theme name decides
-    /// ([`scheme_from_theme_name`]).
+    /// Reads `gtk-3.0/settings.ini`: `gtk-application-prefer-dark-theme=true` (or `1`) is Dark;
+    /// else the theme name decides ([`scheme_from_theme_name`]).
     pub(super) fn scheme_from_settings_ini(text: &str) -> ColorScheme {
         let mut theme_name = ColorScheme::Unknown;
         for line in text.lines() {

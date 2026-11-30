@@ -258,12 +258,7 @@ unsafe fn native_window_proc_inner(
                 let border = if is_zoomed { 0 } else { config.resize_border };
 
                 // An axis whose minimum equals its maximum cannot change size, so it offers no
-                // resize zone: the cursor would promise a resize the tracking limits refuse. The
-                // tracking limits do not do this by themselves; Qt has its own rule for a window
-                // with a native frame (non-client hit-testing,
-                // ). This zone is ferrokit' own (Qt's
-                // frameless windows resize through `startSystemResize`), so only the criterion
-                // (`SizeLimits::fixed_axes`) is Qt's.
+                // resize zone: the cursor would promise a resize the tracking limits refuse.
                 let (fixed_w, fixed_h) = get_window_size_limits(hwnd)
                     .map_or((false, false), |limits| limits.fixed_axes());
                 let on_left = !fixed_w && x >= window_rect.left && x < window_rect.left + border;
@@ -374,9 +369,8 @@ unsafe fn native_window_proc_inner(
             0
         }
         WM_SIZE => {
-            // Qt: `SIZE_MINIMIZED` only changes the window state and leaves the geometry alone
-            // (resize handling). The 0x0 client size
-            // Windows reports while iconic must not reach the geometry or the widget tree.
+            // `SIZE_MINIMIZED` only changes the window state and leaves the geometry alone. The
+            // 0x0 client size Windows reports while iconic must not reach the geometry or widgets.
             if wparam as u32 == SIZE_MINIMIZED {
                 dispatch_window_system_event(
                     Delivery::Default,
@@ -425,8 +419,7 @@ unsafe fn native_window_proc_inner(
             // Resize, callback, layout, render). No second `EventKind::Resize` is posted to the
             // bound QObject; it used to re-run the callback and a synchronous render.
             handle_geometry_change(Delivery::Default, hwnd, logical_rect);
-            // Qt restores the state after the geometry (resize handling,
-            // ). The widget layer dedupes repeated restores.
+            // Restore window state after updating geometry; the widget layer dedupes repeated restores.
             if wparam as u32 == SIZE_RESTORED || wparam as u32 == SIZE_MAXIMIZED {
                 dispatch_window_system_event(
                     Delivery::Default,
@@ -438,9 +431,8 @@ unsafe fn native_window_proc_inner(
             def_wnd_proc(hwnd, msg, wparam, lparam)
         }
         WM_MOVE => {
-            // Qt ignores a move while iconic: move handling only runs the geometry
-            // change when `!IsIconic`. Windows reports the iconic
-            // position as (-32000, -32000), which must not reach the geometry or the event receiver.
+            // Ignore moves while iconic: Windows reports (-32000, -32000), which must not reach
+            // the geometry or the event receiver.
             // SAFETY: `hwnd` is the window this message was dispatched to; IsIconic takes only the
             // handle and validates it.
             // SAFETY: IsIconic validates hwnd.
@@ -1039,8 +1031,7 @@ unsafe fn native_window_proc_inner(
             def_wnd_proc(hwnd, msg, wparam, lparam)
         }
         0x0218 => {
-            // WM_POWERBROADCAST. Qt itself only handles PBT_POWERSETTINGCHANGE (
-            // qWindowsPowerWindowProc); it has no suspend/resume event, so this is a ferrokit extension.
+            // WM_POWERBROADCAST: translate Win32 suspend/resume notifications.
             let power_event = match wparam as u32 {
                 0x0012 | 0x0007 => Some(crate::window_system_interface::PowerEvent::Resume),
                 0x0004 => Some(crate::window_system_interface::PowerEvent::Suspend),
