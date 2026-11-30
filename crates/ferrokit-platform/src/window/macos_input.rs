@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! Native input and event delivery of [`CocoaNativeWindow`](crate::window::macos::CocoaNativeWindow).
+//! Native input and event delivery for [`CocoaNativeWindow`](crate::window::macos::CocoaNativeWindow).
 //!
-//! AppKit calls the methods of the content view (the platform NSView, see `objc_runtime::appkit`) with
-//! `NSEvent`s. Those methods do not know the Rust window: the window struct moves (it is boxed
-//! behind `PlatformWindow`), AppKit can call back while the window is borrowed, and the struct
-//! owns the handler. So each window registers a [`ViewSlot`] under its view's address in a
-//! thread-local table, and everything an AppKit callback needs lives there: the event handler,
-//! the pressed buttons, the input-method state, the window cursor. This is the Win32 backend's
-//! scheme (a handler registry keyed by `HWND`), including its re-entrancy rule: the handler is
-//! taken out of the slot while it runs, and events raised meanwhile are queued behind it.
+//! AppKit dispatches `NSEvent` and delegate callbacks to the window's content `NSView`
+//! (see `objc_runtime::appkit`). Because the Rust window struct is boxed behind
+//! `PlatformWindow`, may be moved, or may be borrowed during an AppKit callback, each
+//! registered view stores its input state and [`WindowSystemEventHandler`] inside a
+//! thread-local [`ViewSlot`] table keyed by the view's pointer address. Re-entrant callbacks
+//! that fire while a handler is actively executing are queued in FIFO order and drained
+//! immediately after the active handler returns.
 //!
-//! [`handle_ns_event`] converts an `NSEvent` into a [`CocoaNativeEvent`] (logical coordinates,
-//! y downward, Qt modifiers and keys) and [`dispatch`] turns that into the
-//! [`WindowSystemEvent`] the handler sees. Every Objective-C message goes through `ObjcMsg`, so
-//! the same code runs against the mock runtime with a mock `NSEvent` (see
-//! `MockObjcRuntime::object_with`).
+//! [`handle_ns_event`] translates an `NSEvent` into a [`CocoaNativeEvent`] using logical
+//! view coordinates (y-downward) and normalized key/modifier bitfields, and [`dispatch`]
+//! converts that into a [`WindowSystemEvent`] for the registered handler. Every Objective-C
+//! message goes through [`ObjcMsg`] so tests on non-macOS hosts can exercise the same code
+//! against `MockObjcRuntime`.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -36,7 +35,7 @@ pub const NS_EVENT_MODIFIER_FLAG_CONTROL: usize = 1 << 18;
 pub const NS_EVENT_MODIFIER_FLAG_OPTION: usize = 1 << 19;
 pub const NS_EVENT_MODIFIER_FLAG_COMMAND: usize = 1 << 20;
 
-/// Device-dependent modifier flag masks from Apple's `<IOKit/hidsystem/IOLLEvent.h>`,
+/// Device-dependent modifier flag masks from `<IOKit/hidsystem/IOLLEvent.h>`,
 /// distinguishing left and right modifier keys in `NSEvent.modifierFlags`.
 pub const NX_DEVICELCTLKEYMASK: usize = 0x0000_0001;
 pub const NX_DEVICELSHIFTKEYMASK: usize = 0x0000_0002;
@@ -46,8 +45,8 @@ pub const NX_DEVICERCMDKEYMASK: usize = 0x0000_0010;
 pub const NX_DEVICELALTKEYMASK: usize = 0x0000_0020;
 pub const NX_DEVICERALTKEYMASK: usize = 0x0000_0040;
 pub const NX_DEVICERCTLKEYMASK: usize = 0x0000_2000;
-/// Every side-specific device-dependent modifier bit; none set means the event carries no
-/// device-dependent information (`NX_NONCOALESCEDMASK` and other low bits are not side bits).
+/// Bitmask of all side-specific device-dependent modifier bits; when zero, the event
+/// carries no side-specific modifier state.
 pub const NX_ALL_DEVICE_MODIFIER_MASKS: usize = NX_DEVICELCTLKEYMASK
     | NX_DEVICELSHIFTKEYMASK
     | NX_DEVICERSHIFTKEYMASK
@@ -56,18 +55,17 @@ pub const NX_ALL_DEVICE_MODIFIER_MASKS: usize = NX_DEVICELCTLKEYMASK
     | NX_DEVICELALTKEYMASK
     | NX_DEVICERALTKEYMASK
     | NX_DEVICERCTLKEYMASK;
-const QT_SHIFT_MODIFIER: u32 = 0x0200_0000;
-const QT_CONTROL_MODIFIER: u32 = 0x0400_0000;
-const QT_ALT_MODIFIER: u32 = 0x0800_0000;
-const QT_META_MODIFIER: u32 = 0x1000_0000;
+
+const MODIFIER_SHIFT: u32 = 0x0200_0000;
+const MODIFIER_CONTROL: u32 = 0x0400_0000;
+const MODIFIER_ALT: u32 = 0x0800_0000;
+const MODIFIER_META: u32 = 0x1000_0000;
 
 /// `NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingCursorUpdate |
-/// NSTrackingActiveAlways | NSTrackingInVisibleRect`, the options of the platform NSView's tracking
-/// area ( `updateTrackingAreas`).
+/// NSTrackingActiveAlways | NSTrackingInVisibleRect`.
 const TRACKING_AREA_OPTIONS: NSUInteger = 0x01 | 0x02 | 0x04 | 0x80 | 0x200;
 
-/// Which `NSResponder` method an `NSEvent` arrived through. The left, right and other mouse
-/// buttons share a kind: the event's `buttonNumber` says which button it is.
+/// Identifies which `NSResponder` method delivered an `NSEvent`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NsEventKind {
     MouseDown,
@@ -88,31 +86,32 @@ pub enum NsEventKind {
     FlagsChanged,
 }
 
-/// `Qt::KeyboardModifiers` bits of `NSEvent.modifierFlags`. Like Qt on macOS, Command is
-/// `ControlModifier` and Control is `MetaModifier`.
+/// Converts `NSEvent.modifierFlags` into [`KeyboardModifiers`] raw bits.
+/// On macOS, Command maps to the primary shortcut modifier (`MODIFIER_CONTROL`) and
+/// Control maps to `MODIFIER_META`.
 pub fn qt_modifiers_from_ns_flags(flags: usize) -> u32 {
     let mut modifiers = 0;
     if flags & NS_EVENT_MODIFIER_FLAG_SHIFT != 0 {
-        modifiers |= QT_SHIFT_MODIFIER;
+        modifiers |= MODIFIER_SHIFT;
     }
     if flags & NS_EVENT_MODIFIER_FLAG_COMMAND != 0 {
-        modifiers |= QT_CONTROL_MODIFIER;
+        modifiers |= MODIFIER_CONTROL;
     }
     if flags & NS_EVENT_MODIFIER_FLAG_OPTION != 0 {
-        modifiers |= QT_ALT_MODIFIER;
+        modifiers |= MODIFIER_ALT;
     }
     if flags & NS_EVENT_MODIFIER_FLAG_CONTROL != 0 {
-        modifiers |= QT_META_MODIFIER;
+        modifiers |= MODIFIER_META;
     }
     modifiers
 }
 
 // ---------------------------------------------------------------------------
-// Keys
+// Virtual keys and character mapping
 // ---------------------------------------------------------------------------
 
-/// `Qt::Key` values (qnamespace.h).
-mod qt_key {
+/// Platform-independent key codes matching `KeyboardModifiers` / `WindowSystemEvent` conventions.
+mod key_code {
     pub const ESCAPE: u32 = 0x0100_0000;
     pub const TAB: u32 = 0x0100_0001;
     pub const BACKTAB: u32 = 0x0100_0002;
@@ -144,93 +143,90 @@ mod qt_key {
     pub const UNKNOWN: u32 = 0x01ff_ffff;
 }
 
-/// `Qt::Key` of a macOS virtual key code (`kVK_*`, Events.h) whose key has no text of its own,
-/// independent of the keyboard layout. `shift` turns Tab into Backtab, as in Qt.
-pub fn special_qt_key(key_code: u16, shift: bool) -> Option<u32> {
-    // `kVK_F1`..`kVK_F20`, in function-key order.
+/// Maps Carbon/HIToolbox `kVK_*` virtual key codes for non-printable/special keys
+/// independent of keyboard layout. When `shift` is true, Tab maps to Backtab.
+pub fn special_qt_key(vk_code: u16, shift: bool) -> Option<u32> {
+    // kVK_F1..kVK_F20 in sequential order.
     const FUNCTION_KEYS: [u16; 20] = [
         0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F, 0x69, 0x6B, 0x71,
         0x6A, 0x40, 0x4F, 0x50, 0x5A,
     ];
-    if let Some(n) = FUNCTION_KEYS.iter().position(|&code| code == key_code) {
-        return Some(qt_key::F1 + n as u32);
+    if let Some(index) = FUNCTION_KEYS.iter().position(|&code| code == vk_code) {
+        return Some(key_code::F1 + index as u32);
     }
-    Some(match key_code {
-        0x24 => qt_key::RETURN,
-        0x4C => qt_key::ENTER,
-        0x30 if shift => qt_key::BACKTAB,
-        0x30 => qt_key::TAB,
-        0x33 => qt_key::BACKSPACE,
-        0x75 => qt_key::DELETE,
-        0x35 => qt_key::ESCAPE,
-        0x72 => qt_key::HELP,
-        0x73 => qt_key::HOME,
-        0x77 => qt_key::END,
-        0x74 => qt_key::PAGE_UP,
-        0x79 => qt_key::PAGE_DOWN,
-        0x7B => qt_key::LEFT,
-        0x7C => qt_key::RIGHT,
-        0x7D => qt_key::DOWN,
-        0x7E => qt_key::UP,
-        0x47 => qt_key::CLEAR,
-        0x6E => qt_key::MENU,
-        // Qt swaps the roles of Command and Control (see the platform helper).
-        0x36 | 0x37 => qt_key::CONTROL,
-        0x3B | 0x3E => qt_key::META,
-        0x3A | 0x3D => qt_key::ALT,
-        0x38 | 0x3C => qt_key::SHIFT,
-        0x39 => qt_key::CAPS_LOCK,
+    Some(match vk_code {
+        0x24 => key_code::RETURN,
+        0x4C => key_code::ENTER,
+        0x30 if shift => key_code::BACKTAB,
+        0x30 => key_code::TAB,
+        0x33 => key_code::BACKSPACE,
+        0x75 => key_code::DELETE,
+        0x35 => key_code::ESCAPE,
+        0x72 => key_code::HELP,
+        0x73 => key_code::HOME,
+        0x77 => key_code::END,
+        0x74 => key_code::PAGE_UP,
+        0x79 => key_code::PAGE_DOWN,
+        0x7B => key_code::LEFT,
+        0x7C => key_code::RIGHT,
+        0x7D => key_code::DOWN,
+        0x7E => key_code::UP,
+        0x47 => key_code::CLEAR,
+        0x6E => key_code::MENU,
+        // Command maps to CONTROL and Control maps to META on macOS.
+        0x36 | 0x37 => key_code::CONTROL,
+        0x3B | 0x3E => key_code::META,
+        0x3A | 0x3D => key_code::ALT,
+        0x38 | 0x3C => key_code::SHIFT,
+        0x39 => key_code::CAPS_LOCK,
         _ => return None,
     })
 }
 
-/// `Qt::Key` of a function-key character (`NSUpArrowFunctionKey`, ..., Private Use Area
-/// `U+F700..U+F8FF` of `charactersIgnoringModifiers`), for the keys `special_qt_key` does not
-/// know by code (the layout-dependent ones are all printable).
-fn function_char_qt_key(c: char) -> Option<u32> {
+/// Maps AppKit Private Use Area function-key scalars (`U+F700..=U+F8FF`, such as
+/// `NSUpArrowFunctionKey`) from `charactersIgnoringModifiers`.
+fn function_char_key(c: char) -> Option<u32> {
     Some(match c as u32 {
-        0xF700 => qt_key::UP,
-        0xF701 => qt_key::DOWN,
-        0xF702 => qt_key::LEFT,
-        0xF703 => qt_key::RIGHT,
-        n @ 0xF704..=0xF726 => qt_key::F1 + (n - 0xF704),
-        0xF727 => qt_key::INSERT,
-        0xF728 => qt_key::DELETE,
-        0xF729 => qt_key::HOME,
-        0xF72B => qt_key::END,
-        0xF72C => qt_key::PAGE_UP,
-        0xF72D => qt_key::PAGE_DOWN,
-        0xF72E => qt_key::PRINT,
-        0xF72F => qt_key::SCROLL_LOCK,
-        0xF730 => qt_key::PAUSE,
-        0xF735 => qt_key::MENU,
-        0xF746 => qt_key::HELP,
+        0xF700 => key_code::UP,
+        0xF701 => key_code::DOWN,
+        0xF702 => key_code::LEFT,
+        0xF703 => key_code::RIGHT,
+        n @ 0xF704..=0xF726 => key_code::F1 + (n - 0xF704),
+        0xF727 => key_code::INSERT,
+        0xF728 => key_code::DELETE,
+        0xF729 => key_code::HOME,
+        0xF72B => key_code::END,
+        0xF72C => key_code::PAGE_UP,
+        0xF72D => key_code::PAGE_DOWN,
+        0xF72E => key_code::PRINT,
+        0xF72F => key_code::SCROLL_LOCK,
+        0xF730 => key_code::PAUSE,
+        0xF735 => key_code::MENU,
+        0xF746 => key_code::HELP,
         _ => return None,
     })
 }
 
-/// The `Qt::Key` of a key event: the key code decides for keys without text; otherwise it is
-/// the first character of `charactersIgnoringModifiers` (so shortcuts follow the keyboard
-/// layout, as in the Cocoa platform backend), upper-cased like Qt's letter keys and the Win32 virtual-key
-/// codes the widgets already understand (`'A'` for the A key).
+/// Resolves the normalized key code for a key event from its `kVK_*` code,
+/// `charactersIgnoringModifiers`, and shift state. Printable keys use the upper-cased
+/// first scalar of `charactersIgnoringModifiers` so shortcuts follow the active layout.
 pub fn qt_key_for_event(
-    key_code: u16,
+    vk_code: u16,
     characters_ignoring_modifiers: Option<&str>,
     shift: bool,
 ) -> u32 {
-    if let Some(key) = special_qt_key(key_code, shift) {
+    if let Some(key) = special_qt_key(vk_code, shift) {
         return key;
     }
     let Some(c) = characters_ignoring_modifiers.and_then(|s| s.chars().next()) else {
-        return qt_key::UNKNOWN;
+        return key_code::UNKNOWN;
     };
-    if let Some(key) = function_char_qt_key(c) {
+    if let Some(key) = function_char_key(c) {
         return key;
     }
     if ('\u{F700}'..='\u{F8FF}').contains(&c) || c.is_control() {
-        return qt_key::UNKNOWN;
+        return key_code::UNKNOWN;
     }
-    // `to_uppercase` can expand ('ß' -> "SS"); a key is one scalar, so keep the original then.
     let mut upper = c.to_uppercase();
     match (upper.next(), upper.next()) {
         (Some(u), None) => u as u32,
@@ -238,52 +234,51 @@ pub fn qt_key_for_event(
     }
 }
 
-/// For a modifier key's code: the Qt key, the device-independent `modifierFlags` bit,
-/// and the optional device-dependent side-specific mask (`NX_DEVICE*KEYMASK`) that says
-/// whether this specific side is down after a `flagsChanged:`.
-pub fn modifier_key(key_code: u16) -> Option<(u32, usize, usize)> {
-    Some(match key_code {
+/// Returns `(normalized_key, device_independent_flag, side_specific_mask)` for a
+/// modifier `kVK_*` code, or `None` if `vk_code` is not a modifier key.
+pub fn modifier_key(vk_code: u16) -> Option<(u32, usize, usize)> {
+    Some(match vk_code {
         0x37 => (
-            qt_key::CONTROL,
+            key_code::CONTROL,
             NS_EVENT_MODIFIER_FLAG_COMMAND,
             NX_DEVICELCMDKEYMASK,
         ),
         0x36 => (
-            qt_key::CONTROL,
+            key_code::CONTROL,
             NS_EVENT_MODIFIER_FLAG_COMMAND,
             NX_DEVICERCMDKEYMASK,
         ),
         0x3B => (
-            qt_key::META,
+            key_code::META,
             NS_EVENT_MODIFIER_FLAG_CONTROL,
             NX_DEVICELCTLKEYMASK,
         ),
         0x3E => (
-            qt_key::META,
+            key_code::META,
             NS_EVENT_MODIFIER_FLAG_CONTROL,
             NX_DEVICERCTLKEYMASK,
         ),
         0x3A => (
-            qt_key::ALT,
+            key_code::ALT,
             NS_EVENT_MODIFIER_FLAG_OPTION,
             NX_DEVICELALTKEYMASK,
         ),
         0x3D => (
-            qt_key::ALT,
+            key_code::ALT,
             NS_EVENT_MODIFIER_FLAG_OPTION,
             NX_DEVICERALTKEYMASK,
         ),
         0x38 => (
-            qt_key::SHIFT,
+            key_code::SHIFT,
             NS_EVENT_MODIFIER_FLAG_SHIFT,
             NX_DEVICELSHIFTKEYMASK,
         ),
         0x3C => (
-            qt_key::SHIFT,
+            key_code::SHIFT,
             NS_EVENT_MODIFIER_FLAG_SHIFT,
             NX_DEVICERSHIFTKEYMASK,
         ),
-        0x39 => (qt_key::CAPS_LOCK, NS_EVENT_MODIFIER_FLAG_CAPS_LOCK, 0),
+        0x39 => (key_code::CAPS_LOCK, NS_EVENT_MODIFIER_FLAG_CAPS_LOCK, 0),
         _ => return None,
     })
 }
@@ -292,39 +287,38 @@ pub fn modifier_key(key_code: u16) -> Option<(u32, usize, usize)> {
 // Per-view state and event delivery
 // ---------------------------------------------------------------------------
 
-/// Everything an AppKit callback needs about one window, keyed by its content view.
+/// Per-view state stored in the thread-local registry for AppKit callbacks.
 pub(crate) struct ViewSlot {
     handler: Option<Box<dyn WindowSystemEventHandler>>,
-    /// The handler is out of the slot, running; events that arrive meanwhile wait in `queued`.
+    /// True while a handler is popped from this slot and actively executing.
     delivering: bool,
     queued: VecDeque<WindowSystemEvent>,
-    /// Buttons pressed and not yet released, reported on every move.
+    /// Currently held mouse buttons, reported on subsequent move events.
     pub(crate) pressed: PressedButtons,
-    /// A Control-click was sent as a right button press; its release is a right release too
-    /// (Qt `m_sendUpAsRightButton`).
-    send_up_as_right: bool,
-    /// The input method's uncommitted text (`NSTextInputClient` marked text).
+    /// True when a Control+left-click was translated to a right button press so its
+    /// matching release is also emitted as a right button release.
+    ctrl_click_as_right: bool,
+    /// Uncommitted `NSTextInputClient` marked text.
     marked_text: Option<String>,
-    /// Cleared by the input-method methods when they consumed the key press being interpreted.
+    /// Cleared when `interpretKeyEvents:` consumes the active key press.
     send_key_event: bool,
-    /// Key codes whose press the input method consumed and whose release is still to come.
+    /// Virtual key codes whose `keyDown:` was consumed by IME and whose `keyUp:` must be suppressed.
     suppressed_keys: Vec<u16>,
-    /// Where the input method puts its candidate window, in view coordinates.
+    /// Caret position for the IME candidate window, in view coordinates.
     pub(crate) ime_pos: Option<Point>,
-    /// The window cursor (a retained `NSCursor`), nil for the default one.
+    /// Retained `NSCursor` for this view, or nil for the default cursor.
     pub(crate) cursor: Id,
-    /// An explicit `set_mouse_grab_enabled(true)` is in effect.
+    /// Whether `set_mouse_grab_enabled(true)` is active.
     pub(crate) mouse_grab: bool,
-    /// The window of the view; valid while the slot exists.
+    /// Owning `NSWindow`, valid for the lifetime of this slot.
     pub(crate) ns_window: Id,
-    /// The `NSTrackingArea` owned (+1) by the slot, nil before the first update.
+    /// Retained `NSTrackingArea` installed on the view, or nil before the first update.
     tracking_area: Id,
-    /// Last seen window geometry (in Qt screen coordinates), used to avoid duplicate GeometryChange events.
+    /// Last reported window geometry in flipped top-left screen coordinates.
     pub(crate) last_geometry: Option<Rect>,
-    /// Whether `enable_drop_target(true)` is in effect on this view.
+    /// Whether `enable_drop_target(true)` is active on this view.
     pub(crate) drop_target_enabled: bool,
-    /// Whether the drag currently over the view (`draggingEntered:` .. `draggingExited:` /
-    /// `performDragOperation:`) carries at least one decodable format.
+    /// Whether the active drag session carries at least one supported pasteboard format.
     drag_accepts: bool,
 }
 
@@ -332,14 +326,14 @@ thread_local! {
     static VIEWS: RefCell<HashMap<usize, ViewSlot>> = RefCell::new(HashMap::new());
 }
 
-/// Registers `view` (the content view of `window`) so AppKit callbacks reach its window.
+/// Registers `view` (content view of `window`) in the thread-local callback table.
 pub(crate) fn register_view(view: Id, window: Id) {
     let slot = ViewSlot {
         handler: None,
         delivering: false,
         queued: VecDeque::new(),
         pressed: PressedButtons::default(),
-        send_up_as_right: false,
+        ctrl_click_as_right: false,
         marked_text: None,
         send_key_event: true,
         suppressed_keys: Vec::new(),
@@ -348,8 +342,6 @@ pub(crate) fn register_view(view: Id, window: Id) {
         mouse_grab: false,
         ns_window: window,
         tracking_area: Id::NIL,
-        // Seeded with the window's current geometry, so the first notification of an unmoved
-        // window does not report a change.
         last_geometry: (!window.is_nil())
             .then(|| crate::window::macos::window_flipped_geometry(window)),
         drop_target_enabled: false,
@@ -358,8 +350,7 @@ pub(crate) fn register_view(view: Id, window: Id) {
     let _ = VIEWS.try_with(|views| views.borrow_mut().insert(view.0 as usize, slot));
 }
 
-/// Forgets `view` and releases what the slot owns: the tracking area (removed from the view
-/// first) and the window cursor. The handler is dropped last, after every message is sent.
+/// Removes `view` from the registry and releases its owned tracking area and cursor.
 pub(crate) fn teardown_view(view: Id) {
     let slot = VIEWS
         .try_with(|views| views.borrow_mut().remove(&(view.0 as usize)))
@@ -389,8 +380,8 @@ pub(crate) fn teardown_view(view: Id) {
     drop(slot);
 }
 
-/// Runs `f` on the slot of `view`, if there is one. `f` must not send Objective-C messages:
-/// AppKit may call back into the slot table while they run.
+/// Mutates the [`ViewSlot`] for `view` if registered. `f` must not send Objective-C messages
+/// that could re-enter the slot table.
 pub(crate) fn with_slot<R>(view: Id, f: impl FnOnce(&mut ViewSlot) -> R) -> Option<R> {
     VIEWS
         .try_with(|views| views.borrow_mut().get_mut(&(view.0 as usize)).map(f))
@@ -398,18 +389,18 @@ pub(crate) fn with_slot<R>(view: Id, f: impl FnOnce(&mut ViewSlot) -> R) -> Opti
         .flatten()
 }
 
-/// Installs `handler` as the receiver of the window's events; the previous handler is dropped.
+/// Installs `handler` for `view`, dropping any previously installed handler.
 pub(crate) fn set_handler(view: Id, handler: Box<dyn WindowSystemEventHandler>) {
     let previous = with_slot(view, |slot| slot.handler.replace(handler)).flatten();
     drop(previous);
 }
 
-/// Whether events for `view` have somewhere to go.
+/// Returns `true` if `view` has an active or currently executing event handler.
 pub(crate) fn has_handler(view: Id) -> bool {
     with_slot(view, |slot| slot.handler.is_some() || slot.delivering).unwrap_or(false)
 }
 
-/// Puts the handler back, also when it panicked, unless it was replaced meanwhile.
+/// RAII guard restoring the popped handler back into its [`ViewSlot`] on drop.
 struct Delivery {
     key: usize,
     handler: Option<Box<dyn WindowSystemEventHandler>>,
@@ -429,11 +420,9 @@ impl Drop for Delivery {
                         slot.handler = Some(handler);
                         None
                     } else {
-                        // Replaced while it ran.
                         Some(handler)
                     }
                 }
-                // The window went away while its handler ran.
                 None => Some(handler),
             })
             .unwrap_or(None);
@@ -441,18 +430,12 @@ impl Drop for Delivery {
     }
 }
 
-/// Delivers `event` to the handler of `view`: false when the view has no slot or handler.
-/// `origin` is the global (top-left) position of the view's origin, which makes a local
-/// position global.
-///
-/// Called while the handler runs (a handler that creates a window, pumps events, ...), the event
-/// waits and is delivered right after the running call, never nested.
+/// Translates `event` and delivers it to `view`'s handler, returning `false` if no slot or
+/// handler is registered. `origin` is the view's top-left corner in flipped screen coordinates.
 pub(crate) fn dispatch(view: Id, event: CocoaNativeEvent, origin: Point) -> bool {
     dispatch_with(view, |slot| translate(slot, event, origin))
 }
 
-/// Delivers a pre-built [`WindowSystemEvent`] to `view`'s handler, queueing it when the handler is
-/// already running on the stack.
 fn dispatch_window_event(view: Id, event: WindowSystemEvent) -> bool {
     dispatch_with(view, |_| event)
 }
@@ -500,7 +483,6 @@ fn dispatch_with(view: Id, make: impl FnOnce(&mut ViewSlot) -> WindowSystemEvent
     }
 }
 
-/// Drains events queued in `key`'s slot while `delivery` ran.
 fn drain_queued_events(key: usize, delivery: &mut Delivery) {
     while let Some(queued) = VIEWS
         .try_with(|views| {
@@ -527,13 +509,11 @@ fn mouse_button(button: u16) -> MouseButton {
     }
 }
 
-/// Qt's `QPoint` of a view position: the integer part toward negative infinity, so a drag past
-/// the top or left edge reports -1, not 0.
+/// Floors view coordinates toward negative infinity so drags past the top/left edge report -1.
 fn local_point(x: f64, y: f64) -> Point {
     Point::new(x.floor() as i32, y.floor() as i32)
 }
 
-/// The window event of `event`, keeping the slot's pressed-button state up to date.
 fn translate(slot: &mut ViewSlot, event: CocoaNativeEvent, origin: Point) -> WindowSystemEvent {
     let global = |local: Point| Point::new(origin.x + local.x, origin.y + local.y);
     match event {
@@ -551,7 +531,6 @@ fn translate(slot: &mut ViewSlot, event: CocoaNativeEvent, origin: Point) -> Win
                 global_pos: global(pos),
                 button,
                 modifiers: KeyboardModifiers::from_bits(modifiers),
-                // `CocoaNativeEvent::MouseDown` carries no time; the press is stamped on arrival.
                 timestamp: crate::window_system_interface::event_time_ms(),
             }
         }
@@ -633,7 +612,7 @@ fn translate(slot: &mut ViewSlot, event: CocoaNativeEvent, origin: Point) -> Win
     }
 }
 
-/// Delivers a window delegate notification (`NSWindowDidBecomeKeyNotification`, etc.) to `view`'s handler.
+/// Dispatches an `NSWindow` delegate notification to `view`'s handler.
 pub fn dispatch_notification(view: Id, window: Id, name: &str) -> bool {
     ThreadContext::assert_main_thread("dispatch_notification");
     if !has_handler(view) {
@@ -647,12 +626,8 @@ pub fn dispatch_notification(view: Id, window: Id, name: &str) -> bool {
             dispatch(view, CocoaNativeEvent::WindowFocusOut, Point::new(0, 0))
         }
         "NSWindowDidResizeNotification" => {
-            // On macOS, the coordinate origin is at the bottom-left of the primary display.
-            // When the window height changes, the flipped top-left y position in Qt screen
-            // coordinates also moves (flip_y = screen_h - y - h). Matching Qt's
-            // the Cocoa platform backend, deliver GeometryChange so the top-left
-            // position updates, followed by Resize for layout. The backing surface follows the
-            // new size when the handler presents a frame of that size.
+            // AppKit uses a bottom-left screen origin, so a height change shifts the flipped
+            // top-left y coordinate (`screen_h - y - h`) even when bottom-left y is unchanged.
             let (geometry, prev_geo) = take_geometry_change(view, window);
             let moved = prev_geo != Some(geometry)
                 && dispatch(
@@ -660,8 +635,6 @@ pub fn dispatch_notification(view: Id, window: Id, name: &str) -> bool {
                     CocoaNativeEvent::WindowMoved { geometry },
                     Point::new(0, 0),
                 );
-            // A resize notification for a size the handler already has (e.g. the move half of
-            // a drag, or `setFrame:` echoing a size it was just told) delivers nothing.
             let size_changed =
                 prev_geo.is_none_or(|p| p.width != geometry.width || p.height != geometry.height);
             let resized = size_changed
@@ -685,11 +658,6 @@ pub fn dispatch_notification(view: Id, window: Id, name: &str) -> bool {
                 )
         }
         "NSWindowDidChangeScreenNotification" => {
-            // The window moved to another monitor: its geometry (the new monitor may sit at
-            // another position) and, when the monitors differ in scale, its DPI change. AppKit
-            // also posts `DidMove` and `DidChangeBackingProperties` for these; the geometry
-            // is deduplicated here, the DPI is reported again because it is cheap and the
-            // backing notification is not guaranteed for every monitor change.
             let (geometry, prev_geo) = take_geometry_change(view, window);
             let moved = prev_geo != Some(geometry)
                 && dispatch(
@@ -704,17 +672,12 @@ pub fn dispatch_notification(view: Id, window: Id, name: &str) -> bool {
     }
 }
 
-/// The window's current geometry and the one the handler was last told about, recording the
-/// current one as the new last-told geometry.
 fn take_geometry_change(view: Id, window: Id) -> (Rect, Option<Rect>) {
     let geometry = crate::window::macos::window_flipped_geometry(window);
     let prev_geo = with_slot(view, |slot| slot.last_geometry.replace(geometry)).flatten();
     (geometry, prev_geo)
 }
 
-/// Reports the DPI of the monitor `window` is on. ferrokit's DPI convention, shared by every
-/// platform backend (Windows `GetDpiForWindow`, X11 and Wayland scale), is a base of 96 dpi
-/// at scale 1, so a 2x Retina backing scale is 192, not AppKit's 72-point base.
 fn dispatch_dpi(view: Id, window: Id) -> bool {
     // SAFETY: `window` is the NSWindow; `backingScaleFactor` returns CGFloat.
     let scale = unsafe { ObjcMsg::send_f64_return(window, Sel::register("backingScaleFactor")) };
@@ -734,16 +697,9 @@ fn dispatch_dpi(view: Id, window: Id) -> bool {
     )
 }
 
-/// `-[NSWindow windowShouldClose:]` (a user close: the title bar's close button, Cmd+W,
-/// `performClose:`), the synchronous counterpart of Qt's `FerrokitNSWindow windowShouldClose:`
-/// delivering `QWindowSystemInterface::handleCloseEvent`. Returns whether AppKit closes the
-/// window itself.
-///
-/// With a handler the request is delivered and AppKit is told NO: as for `WM_CLOSE` and the
-/// X11 and Wayland close requests, the handler turns the request into the window's close (or
-/// ignores it), the window is never closed behind its back. Without a handler there is nobody
-/// to ask and AppKit's default (close) applies. A request that arrives while the handler is
-/// already running waits for it (see [`dispatch`]).
+/// Handles `-[NSWindowDelegate windowShouldClose:]`. When a handler is installed, delivers
+/// [`WindowSystemEvent::CloseRequest`] and returns `false` so AppKit defers closing to the
+/// handler; without a handler, returns `true` so AppKit closes the window.
 pub fn window_should_close(window: Id) -> bool {
     ThreadContext::assert_main_thread("window_should_close");
     // SAFETY: `window` is the live NSWindow AppKit is sending `windowShouldClose:` to (or a
@@ -764,9 +720,7 @@ fn sel(name: &str) -> Sel {
     Sel::register(name)
 }
 
-/// Where `event` happened: its position in `view` (flipped, so y grows downward and the unit is
-/// the logical pixel: points) and the global position of the view's origin in Qt's top-left
-/// desktop coordinates. `None` when the view is not registered.
+/// Computes `(local_view_point, view_top_left_in_flipped_screen)` for `event`.
 fn locate(view: Id, event: Id) -> Option<(CGPoint, Point)> {
     let window = with_slot(view, |slot| slot.ns_window)?;
     // SAFETY: `event` is the NSEvent AppKit passed to the view method on the main thread, live
@@ -780,7 +734,6 @@ fn locate(view: Id, event: Id) -> Option<(CGPoint, Point)> {
             ObjcMsg::send_convert_point(view, sel("convertPoint:fromView:"), in_window, Id::NIL);
         let screen =
             ObjcMsg::send_point_arg_return(window, sel("convertPointToScreen:"), in_window);
-        // Cocoa's screen y grows upward from the primary screen's bottom edge.
         let global_x = screen.x.floor() as i32;
         let global_y = (cocoa_primary_screen_height() as CGFloat - screen.y).floor() as i32;
         let local_int = local_point(local.x, local.y);
@@ -791,7 +744,6 @@ fn locate(view: Id, event: Id) -> Option<(CGPoint, Point)> {
     }
 }
 
-/// `-[NSEvent buttonNumber]`: 0 left, 1 right, 2 middle, 3 and up the extra buttons.
 fn button_number(event: Id) -> u16 {
     // SAFETY: `event` is a live mouse NSEvent (callers only pass the mouse kinds from
     // `handle_ns_event`), for which `buttonNumber` (NSInteger, no arguments) is defined per the
@@ -800,15 +752,12 @@ fn button_number(event: Id) -> u16 {
     number.clamp(0, u16::MAX as isize) as u16
 }
 
-/// Converts the `NSEvent` AppKit sent to the view method `kind` into window events and delivers
-/// them. Returns whether the view's window took the event (false: no such window, no handler,
-/// or an event with nothing to report); the caller then lets AppKit's default handling run.
-///
-/// Must run on the main thread, like every AppKit callback.
+/// Translates an `NSEvent` received by `view` for `kind` and delivers it. Returns `true`
+/// when a registered handler accepted the event.
 ///
 /// # Safety
 /// `event` is nil or a live `NSEvent` of the kind `kind` names: the event AppKit passed to the
-/// the platform NSView method `kind` stands for (`mouseDown:` for [`NsEventKind::MouseDown`], `keyDown:`
+/// platform NSView method `kind` stands for (`mouseDown:` for [`NsEventKind::MouseDown`], `keyDown:`
 /// for [`NsEventKind::KeyDown`], ...), since each kind sends the selectors defined only for its
 /// events. `view` needs no guarantee: it is only used once found in the table of live views.
 /// The mock runtime of other targets never dereferences an `Id`, so there any value will do.
@@ -832,8 +781,6 @@ pub unsafe fn handle_ns_event(view: Id, kind: NsEventKind, event: Id) -> bool {
             let Some((local, origin)) = locate(view, event) else {
                 return false;
             };
-            // The method the event came through names the button; `buttonNumber` is only
-            // consulted for the extra buttons (it is not reliable for every kind of event).
             let mut button = match kind {
                 NsEventKind::MouseDown | NsEventKind::MouseUp => 0,
                 NsEventKind::RightMouseDown | NsEventKind::RightMouseUp => 1,
@@ -843,14 +790,13 @@ pub unsafe fn handle_ns_event(view: Id, kind: NsEventKind, event: Id) -> bool {
                 kind,
                 NsEventKind::MouseDown | NsEventKind::RightMouseDown | NsEventKind::OtherMouseDown
             );
-            // Control-click is a right click on macOS; its release must match (Qt mouseDown:).
             let control = flags & NS_EVENT_MODIFIER_FLAG_CONTROL != 0;
             let ctrl_as_right = with_slot(view, |slot| {
                 if pressed {
-                    slot.send_up_as_right = button == 0 && control;
-                    slot.send_up_as_right
+                    slot.ctrl_click_as_right = button == 0 && control;
+                    slot.ctrl_click_as_right
                 } else {
-                    std::mem::take(&mut slot.send_up_as_right) && button == 0
+                    std::mem::take(&mut slot.ctrl_click_as_right) && button == 0
                 }
             })
             .unwrap_or(false);
@@ -917,12 +863,10 @@ pub unsafe fn handle_ns_event(view: Id, kind: NsEventKind, event: Id) -> bool {
         }
         NsEventKind::KeyDown => handle_key_down(view, event, flags, modifiers),
         NsEventKind::KeyUp => {
-            let (key, key_code) = key_of_event(event, flags);
-            // The press was consumed by the input method (composition, committed text): there
-            // is no press at the window to release.
+            let (key, vk_code) = key_of_event(event, flags);
             let suppressed = with_slot(view, |slot| {
                 let before = slot.suppressed_keys.len();
-                slot.suppressed_keys.retain(|&code| code != key_code);
+                slot.suppressed_keys.retain(|&code| code != vk_code);
                 slot.suppressed_keys.len() != before
             })
             .unwrap_or(false);
@@ -939,15 +883,10 @@ pub unsafe fn handle_ns_event(view: Id, kind: NsEventKind, event: Id) -> bool {
             // SAFETY: `event` is the live flagsChanged NSEvent; `keyCode` (unsigned short, no
             // arguments) is defined for key-type events, which include flagsChanged
             // [inferred: NSEvent documentation].
-            let key_code = unsafe { ObjcMsg::send_u16_return(event, sel("keyCode")) };
-            let Some((key, flag, side_mask)) = modifier_key(key_code) else {
+            let vk_code = unsafe { ObjcMsg::send_u16_return(event, sel("keyCode")) };
+            let Some((key, flag, side_mask)) = modifier_key(vk_code) else {
                 return false;
             };
-            // If the device-dependent side bits are present in flags, use the side-specific
-            // mask to determine whether this specific modifier key is pressed or released.
-            // Only the eight side bits count: the other low bits (e.g. `NX_NONCOALESCEDMASK`,
-            // 0x100) are set without any side bit and must not read as a release.
-            // Otherwise fall back to the general device-independent flag.
             let is_pressed = if side_mask != 0 && (flags & NX_ALL_DEVICE_MODIFIER_MASKS) != 0 {
                 flags & side_mask != 0
             } else {
@@ -967,9 +906,7 @@ pub unsafe fn handle_ns_event(view: Id, kind: NsEventKind, event: Id) -> bool {
     }
 }
 
-/// The wheel delta of a scroll event in Qt's angle units (1/8 degree; 120 per wheel notch).
-/// A trackpad's pixel deltas become 1/4 degree per pixel; a wheel's accelerated delta is
-/// reduced to a single notch per event ( `scrollWheel:`).
+/// Converts `NSEvent` scroll deltas into 1/8-degree units (120 per wheel notch).
 fn wheel_angle_delta(event: Id) -> (f64, f64) {
     // SAFETY: `event` is the live scroll-wheel NSEvent `handle_ns_event` passed; the selectors
     // used (`hasPreciseScrollingDeltas` BOOL; `scrollingDeltaX/Y`, `deltaX/Y` CGFloat; none take
@@ -992,13 +929,12 @@ fn wheel_angle_delta(event: Id) -> (f64, f64) {
     }
 }
 
-/// The `Qt::Key` and key code of a key event.
 fn key_of_event(event: Id, flags: usize) -> (u32, u16) {
     // SAFETY: `event` is the live keyDown/keyUp NSEvent from `handle_ns_event`; `keyCode`
     // (unsigned short) and `charactersIgnoringModifiers` (NSString or nil, copied by
     // `send_string_prop`) are defined for key events, and the latter raises for flagsChanged,
     // which is handled in its own arm and never reaches here [inferred: NSEvent documentation].
-    let (key_code, characters) = unsafe {
+    let (vk_code, characters) = unsafe {
         (
             ObjcMsg::send_u16_return(event, sel("keyCode")),
             ObjcMsg::send_string_prop(event, sel("charactersIgnoringModifiers")),
@@ -1006,17 +942,13 @@ fn key_of_event(event: Id, flags: usize) -> (u32, u16) {
     };
     let shift = flags & NS_EVENT_MODIFIER_FLAG_SHIFT != 0;
     (
-        qt_key_for_event(key_code, characters.as_deref(), shift),
-        key_code,
+        qt_key_for_event(vk_code, characters.as_deref(), shift),
+        vk_code,
     )
 }
 
-/// `keyDown:` ( `handleKeyEvent:`): the input method sees the key first
-/// (`interpretKeyEvents:`), because it may turn it into composition or committed text; the key
-/// press reaches the window unless the input method consumed it. Command and Control chords are
-/// shortcuts, not text, and skip the input method.
 fn handle_key_down(view: Id, event: Id, flags: usize, modifiers: u32) -> bool {
-    let (key, key_code) = key_of_event(event, flags);
+    let (key, vk_code) = key_of_event(event, flags);
     // SAFETY: `event` is the live keyDown NSEvent; `isARepeat` (BOOL, no arguments) is defined
     // for keyDown/keyUp and raises for flagsChanged, which never reaches here [inferred:
     // NSEvent documentation].
@@ -1037,16 +969,15 @@ fn handle_key_down(view: Id, event: Id, flags: usize, modifiers: u32) -> bool {
     }
     let send = with_slot(view, |slot| slot.send_key_event).unwrap_or(false);
     if was_composing || !send {
-        // The input method consumed the press: its release must not reach the window alone.
         with_slot(view, |slot| {
-            if !slot.suppressed_keys.contains(&key_code) {
-                slot.suppressed_keys.push(key_code);
+            if !slot.suppressed_keys.contains(&vk_code) {
+                slot.suppressed_keys.push(vk_code);
             }
         });
         return true;
     }
     with_slot(view, |slot| {
-        slot.suppressed_keys.retain(|&code| code != key_code)
+        slot.suppressed_keys.retain(|&code| code != vk_code)
     });
     dispatch(
         view,
@@ -1067,7 +998,7 @@ fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// `-insertText:replacementRange:` with an `NSString` or `NSAttributedString`.
+/// Handles `-[NSTextInputClient insertText:replacementRange:]`.
 ///
 /// # Safety
 /// `text` is nil or a live `NSString` or `NSAttributedString`, as AppKit passes to
@@ -1081,10 +1012,8 @@ pub unsafe fn text_input_insert(view: Id, text: Id) {
     }
 }
 
-/// Text the input method inserted. A plain printable ASCII character typed with no composition
-/// is not delivered: its key press already says which character it is (the same information the
-/// Win32 backend gives for such a key). Anything else, composed text, other scripts, dead-key
-/// results, emoji, reaches the window as the commit string of an input-method event.
+/// Commits `text` from the input method, skipping plain single-character ASCII keystrokes
+/// when not composing so they are delivered solely as `KeyPress`.
 pub fn text_input_insert_str(view: Id, text: &str) {
     let was_composing = with_slot(view, |slot| slot.marked_text.take().is_some());
     let Some(was_composing) = was_composing else {
@@ -1110,7 +1039,7 @@ pub fn text_input_insert_str(view: Id, text: &str) {
     );
 }
 
-/// `-setMarkedText:selectedRange:replacementRange:`: the composition changed.
+/// Handles `-[NSTextInputClient setMarkedText:selectedRange:replacementRange:]`.
 ///
 /// # Safety
 /// `text` is nil or a live `NSString` or `NSAttributedString`, as AppKit passes to
@@ -1123,8 +1052,7 @@ pub unsafe fn text_input_set_marked(view: Id, text: Id, selected: NSRange) {
     text_input_set_marked_str(view, &text, selected);
 }
 
-/// The composition is now `text` (empty: cancelled), with the caret at `selected.location`
-/// (UTF-16 units, the end when the input method gave none).
+/// Updates the active composition string and UTF-16 caret offset.
 pub fn text_input_set_marked_str(view: Id, text: &str, selected: NSRange) {
     let was_composing = with_slot(view, |slot| {
         slot.send_key_event = false;
@@ -1155,8 +1083,7 @@ pub fn text_input_set_marked_str(view: Id, text: &str, selected: NSRange) {
     );
 }
 
-/// `-unmarkText`: the input method accepts the composition as it stands, which commits it
-/// ( `unmarkText`).
+/// Handles `-[NSTextInputClient unmarkText]`, committing any active marked text.
 pub fn text_input_unmark(view: Id) {
     let marked = with_slot(view, |slot| slot.marked_text.take()).flatten();
     if let Some(text) = marked {
@@ -1180,7 +1107,7 @@ fn has_marked_text(view: Id) -> bool {
     with_slot(view, |slot| slot.marked_text.is_some()).unwrap_or(false)
 }
 
-/// `-markedRange`: the whole composition, or `{NSNotFound, 0}`.
+/// Handles `-[NSTextInputClient markedRange]`.
 pub fn text_input_marked_range(view: Id) -> NSRange {
     with_slot(view, |slot| {
         slot.marked_text.as_ref().map(|text| NSRange {
@@ -1192,15 +1119,11 @@ pub fn text_input_marked_range(view: Id) -> NSRange {
     .unwrap_or(NSRange::NOT_FOUND)
 }
 
-/// Height of the text line the input method's candidate window avoids, in logical pixels:
-/// `set_ime_focus` gives the caret position but no caret height.
+/// Logical line height used for `firstRectForCharacterRange:actualRange:`.
 pub const IME_LINE_HEIGHT: i32 = 20;
 
-/// `-firstRectForCharacterRange:actualRange:`: the caret line, in screen coordinates (bottom-left
-/// origin), where the input method shows its candidate window. `set_ime_focus` gives the caret's
-/// top-left position (the view's top-left corner until then); the rectangle is one point wide
-/// and `IME_LINE_HEIGHT` high from there downward, so its origin, which AppKit puts the window
-/// below, is at the line's bottom edge and the candidates do not cover the typed text.
+/// Handles `-[NSTextInputClient firstRectForCharacterRange:actualRange:]`, returning the
+/// caret rectangle in bottom-left screen coordinates.
 pub fn text_input_first_rect(view: Id) -> CGRect {
     let Some((window, pos)) = with_slot(view, |slot| {
         (slot.ns_window, slot.ime_pos.unwrap_or(Point::new(0, 0)))
@@ -1227,9 +1150,8 @@ pub fn text_input_first_rect(view: Id) -> CGRect {
 // Tracking area and window cursor
 // ---------------------------------------------------------------------------
 
-/// Replaces the view's tracking area with a fresh one covering its visible rect (Qt
-/// `updateTrackingAreas`): it delivers `mouseEntered:`, `mouseExited:`, `mouseMoved:` and
-/// `cursorUpdate:` while the application is active, without the view being first responder.
+/// Replaces the `NSTrackingArea` on `view` so AppKit delivers mouse enter/exit/move and
+/// cursor-update events across its visible rect.
 pub fn update_tracking_area(view: Id) {
     let Some(old) = with_slot(view, |slot| {
         std::mem::replace(&mut slot.tracking_area, Id::NIL)
@@ -1264,9 +1186,8 @@ pub fn update_tracking_area(view: Id) {
     }
 }
 
-/// `-resetCursorRects` (Qt the platform NSView): the window cursor (or active application override cursor)
-/// covers the visible rect. False when neither is set, so the caller runs the default
-/// implementation.
+/// Handles `-[NSView resetCursorRects]`, applying the active override or view cursor over
+/// `visibleRect`. Returns `false` if no cursor is configured.
 pub fn reset_cursor_rects(view: Id) -> bool {
     let override_cursor = crate::cursor::CocoaCursor::override_shape()
         .map(crate::cursor::CocoaCursor::native_cursor)
@@ -1289,9 +1210,7 @@ pub fn reset_cursor_rects(view: Id) -> bool {
     true
 }
 
-/// `-cursorUpdate:` (Qt the platform NSView): the pointer entered the view, so the window cursor (or active
-/// application override cursor) shows. False when neither is set, so the caller runs the default
-/// implementation.
+/// Handles `-[NSView cursorUpdate:]`, activating the override or view cursor if set.
 pub fn cursor_update(view: Id) -> bool {
     let override_cursor = crate::cursor::CocoaCursor::override_shape()
         .map(crate::cursor::CocoaCursor::native_cursor)
@@ -1306,8 +1225,7 @@ pub fn cursor_update(view: Id) -> bool {
     true
 }
 
-/// Makes `cursor` (a shared `NSCursor`, or nil for the default one) the window cursor and has
-/// AppKit rebuild the view's cursor rects. The slot keeps its own reference.
+/// Retains `cursor` in `view`'s slot and invalidates cursor rects on its owning `NSWindow`.
 pub(crate) fn replace_cursor(view: Id, cursor: Id) {
     // SAFETY: `cursor` is nil (retain on nil is a no-op) or a shared NSCursor; retaining it
     // takes the +1 the slot will own, released when the cursor is replaced (below), when the
@@ -1332,8 +1250,7 @@ pub(crate) fn replace_cursor(view: Id, cursor: Id) {
     }
 }
 
-/// Invalidates cursor rects on every registered the platform NSView on the current thread so AppKit asks
-/// `resetCursorRects` to reflect an updated [`CocoaCursor::override_shape`].
+/// Invalidates cursor rects for every registered view on the current thread.
 pub(crate) fn invalidate_all_cursor_rects() {
     let pairs: Vec<(Id, Id)> = VIEWS
         .try_with(|views| {
@@ -1352,7 +1269,7 @@ pub(crate) fn invalidate_all_cursor_rects() {
 }
 
 // ---------------------------------------------------------------------------
-// Drag and drop (`NSDraggingDestination`, /)
+// Drag and drop (`NSDraggingDestination`)
 // ---------------------------------------------------------------------------
 
 pub const NS_DRAG_OPERATION_NONE: NSUInteger = 0;
@@ -1362,12 +1279,11 @@ pub const NS_DRAG_OPERATION_GENERIC: NSUInteger = 4;
 pub const NS_DRAG_OPERATION_MOVE: NSUInteger = 16;
 pub const NS_DRAG_OPERATION_DELETE: NSUInteger = 32;
 
-const QT_DROP_ACTION_COPY: u32 = 1;
-const QT_DROP_ACTION_MOVE: u32 = 2;
-const QT_DROP_ACTION_LINK: u32 = 4;
+const DROP_ACTION_COPY: u32 = 1;
+const DROP_ACTION_MOVE: u32 = 2;
+const DROP_ACTION_LINK: u32 = 4;
 
-/// The pasteboard types the platform NSView registers with `registerForDraggedTypes:` when a window enables
-/// its drop target (drag type registration).
+/// Pasteboard UTIs/types registered via `-[NSView registerForDraggedTypes:]`.
 pub const DRAGGED_PASTEBOARD_TYPES: [&str; 10] = [
     "public.utf8-plain-text",
     "public.utf16-plain-text",
@@ -1381,8 +1297,7 @@ pub const DRAGGED_PASTEBOARD_TYPES: [&str; 10] = [
     "com.trolltech.qt.MimeTypeName",
 ];
 
-/// Enables or disables `view` as an AppKit drag-and-drop destination (`registerForDraggedTypes:`
-/// / `unregisterDraggedTypes`). Returns `false` when `view` is not a registered the platform NSView.
+/// Enables or disables `NSDraggingDestination` registration on `view`.
 pub fn set_drop_target_enabled(view: Id, enabled: bool) -> bool {
     ThreadContext::assert_main_thread("set_drop_target_enabled");
     let Some((was_enabled, was_active)) = with_slot(view, |slot| {
@@ -1398,7 +1313,7 @@ pub fn set_drop_target_enabled(view: Id, enabled: bool) -> bool {
     };
     if enabled {
         if !was_enabled {
-            // SAFETY: `view` was just found in `VIEWS`, so it is the live the platform NSView of a
+            // SAFETY: `view` was just found in `VIEWS`, so it is the live platform NSView of a
             // `CocoaNativeWindow` on the main thread.
             unsafe {
                 ObjcMsg::send_register_dragged_types(view, &DRAGGED_PASTEBOARD_TYPES);
@@ -1417,74 +1332,61 @@ pub fn set_drop_target_enabled(view: Id, enabled: bool) -> bool {
     true
 }
 
-/// `NSDragOperation` mask mapping: maps an `NSDragOperation` mask to a
-/// `Qt::DropActions` bitmask (`Copy = 1`, `Move = 2`, `Link = 4`).
+/// Maps an AppKit `NSDragOperation` mask into platform drop-action bits (`Copy = 1`, `Move = 2`, `Link = 4`).
 pub fn qt_drop_actions_from_ns(ns_ops: NSUInteger) -> u32 {
     let mut actions = 0;
     if ns_ops & (NS_DRAG_OPERATION_COPY | NS_DRAG_OPERATION_GENERIC) != 0 {
-        actions |= QT_DROP_ACTION_COPY;
+        actions |= DROP_ACTION_COPY;
     }
     if ns_ops & (NS_DRAG_OPERATION_MOVE | NS_DRAG_OPERATION_DELETE) != 0 {
-        actions |= QT_DROP_ACTION_MOVE;
+        actions |= DROP_ACTION_MOVE;
     }
     if ns_ops & NS_DRAG_OPERATION_LINK != 0 {
-        actions |= QT_DROP_ACTION_LINK;
+        actions |= DROP_ACTION_LINK;
     }
     actions
 }
 
-/// default drop action selection: chooses the proposed single drop action
-/// from `allowed` (`Qt::DropActions`) and the current `Qt::KeyboardModifiers`. On macOS Command
-/// (`QT_CONTROL_MODIFIER`) + Option (`QT_ALT_MODIFIER`) requests Link, Option alone requests Copy,
-/// Command alone requests Move, and no modifier defaults to Copy (falling back to Copy, then Move,
-/// then Link within `allowed`).
+/// Chooses the proposed single drop action from `allowed` and `modifiers`
+/// (Command+Option -> Link, Option -> Copy, Command -> Move, default Copy).
 pub fn proposed_drop_action(allowed: u32, modifiers: u32) -> u32 {
     if allowed == 0 {
         return 0;
     }
-    let cmd = modifiers & QT_CONTROL_MODIFIER != 0;
-    let alt = modifiers & QT_ALT_MODIFIER != 0;
+    let cmd = modifiers & MODIFIER_CONTROL != 0;
+    let alt = modifiers & MODIFIER_ALT != 0;
     let wanted = if cmd && alt {
-        QT_DROP_ACTION_LINK
+        DROP_ACTION_LINK
     } else if alt {
-        QT_DROP_ACTION_COPY
+        DROP_ACTION_COPY
     } else if cmd {
-        QT_DROP_ACTION_MOVE
+        DROP_ACTION_MOVE
     } else {
-        QT_DROP_ACTION_COPY
+        DROP_ACTION_COPY
     };
     if allowed & wanted != 0 {
         return wanted;
     }
-    [
-        QT_DROP_ACTION_COPY,
-        QT_DROP_ACTION_MOVE,
-        QT_DROP_ACTION_LINK,
-    ]
-    .into_iter()
-    .find(|&a| allowed & a != 0)
-    .unwrap_or(0)
+    [DROP_ACTION_COPY, DROP_ACTION_MOVE, DROP_ACTION_LINK]
+        .into_iter()
+        .find(|&a| allowed & a != 0)
+        .unwrap_or(0)
 }
 
-/// drop action mapping: maps a single accepted `Qt::DropAction` (restricted
-/// to `allowed`) back to an `NSDragOperation`. Following the drag-and-drop action table order in,
-/// Link -> `NSDragOperationLink`, Move -> `NSDragOperationMove`, Copy -> `NSDragOperationCopy`.
+/// Maps an accepted drop-action bitmask (intersected with `allowed`) back to an `NSDragOperation`.
 pub fn ns_drag_operation_from_qt(reply: u32, allowed: u32) -> NSUInteger {
     let mask = reply & allowed;
-    if mask & QT_DROP_ACTION_LINK != 0 {
+    if mask & DROP_ACTION_LINK != 0 {
         NS_DRAG_OPERATION_LINK
-    } else if mask & QT_DROP_ACTION_MOVE != 0 {
+    } else if mask & DROP_ACTION_MOVE != 0 {
         NS_DRAG_OPERATION_MOVE
-    } else if mask & QT_DROP_ACTION_COPY != 0 {
+    } else if mask & DROP_ACTION_COPY != 0 {
         NS_DRAG_OPERATION_COPY
     } else {
         NS_DRAG_OPERATION_NONE
     }
 }
 
-/// Delivers `event` synchronously to `view`'s handler via `handle_window_event_accepted`, returning
-/// the accepted `Qt::DropAction` (`0` when refused, no handler, or the handler is already running
-/// on the stack). Any events queued while the handler ran are drained afterwards.
 fn dispatch_accepted(view: Id, event: WindowSystemEvent) -> u32 {
     let key = view.0 as usize;
     let handler = VIEWS
@@ -1515,10 +1417,10 @@ fn dispatch_accepted(view: Id, event: WindowSystemEvent) -> u32 {
     accepted
 }
 
-/// Reads `(pos, allowed_qt_actions, proposed_qt_action)` from an `id<NSDraggingInfo>` for `view`.
+/// Reads `(pos, allowed_actions, proposed_action)` from an `id<NSDraggingInfo>` for `view`.
 ///
 /// # Safety
-/// `view` is a live the platform NSView and `sender` is a non-nil `id<NSDraggingInfo>`.
+/// `view` is a live platform NSView and `sender` is a non-nil `id<NSDraggingInfo>`.
 unsafe fn drag_info_location_and_actions(view: Id, sender: Id) -> (Point, u32, u32) {
     // SAFETY: `sender` responds to `draggingLocation` (NSPoint) and `draggingSourceOperationMask`
     // (NSDragOperation = NSUInteger); `view` responds to `convertPoint:fromView:`; `+[NSEvent
@@ -1527,7 +1429,6 @@ unsafe fn drag_info_location_and_actions(view: Id, sender: Id) -> (Point, u32, u
         let in_window = ObjcMsg::send_point_return(sender, sel("draggingLocation"));
         let local =
             ObjcMsg::send_convert_point(view, sel("convertPoint:fromView:"), in_window, Id::NIL);
-        // `CGPoint` rounding to integer coordinates rounds each coordinate.
         let pos = Point::new(local.x.round() as i32, local.y.round() as i32);
         let mask = ObjcMsg::send_nsuinteger_return(sender, sel("draggingSourceOperationMask"));
         let allowed = qt_drop_actions_from_ns(mask);
@@ -1539,7 +1440,7 @@ unsafe fn drag_info_location_and_actions(view: Id, sender: Id) -> (Point, u32, u
     }
 }
 
-/// `-[NSView draggingEntered:]`.
+/// Handles `-[NSView draggingEntered:]`.
 ///
 /// # Safety
 /// `sender` is nil or a live `id<NSDraggingInfo>` whose `draggingPasteboard` is nil or a live
@@ -1552,7 +1453,7 @@ pub unsafe fn dragging_entered(view: Id, sender: Id) -> NSUInteger {
     }
     // SAFETY: `sender` is non-nil and conforms to `NSDraggingInfo` (caller contract); `view` was
     // found in `VIEWS` above, so it is live. Only pasteboard type names are inspected here; data
-    // payloads are fetched on `performDragOperation:` (the Cocoa drop payload).
+    // payloads are fetched on `performDragOperation:`.
     let (pos, allowed, proposed, formats) = unsafe {
         let (pos, allowed, proposed) = drag_info_location_and_actions(view, sender);
         let pboard = ObjcMsg::send_id_prop(sender, sel("draggingPasteboard"));
@@ -1575,7 +1476,7 @@ pub unsafe fn dragging_entered(view: Id, sender: Id) -> NSUInteger {
     ns_drag_operation_from_qt(reply, allowed)
 }
 
-/// `-[NSView draggingUpdated:]`.
+/// Handles `-[NSView draggingUpdated:]`.
 ///
 /// # Safety
 /// `sender` is nil or a live `id<NSDraggingInfo>`.
@@ -1604,7 +1505,7 @@ pub unsafe fn dragging_updated(view: Id, sender: Id) -> NSUInteger {
     ns_drag_operation_from_qt(reply, allowed)
 }
 
-/// `-[NSView draggingExited:]`.
+/// Handles `-[NSView draggingExited:]`.
 pub fn dragging_exited(view: Id) {
     ThreadContext::assert_main_thread("dragging_exited");
     let Some(was_active) = with_slot(view, |slot| {
@@ -1620,7 +1521,7 @@ pub fn dragging_exited(view: Id) {
     let _ = dispatch_window_event(view, WindowSystemEvent::DragLeave);
 }
 
-/// `-[NSView performDragOperation:]`.
+/// Handles `-[NSView performDragOperation:]`.
 ///
 /// # Safety
 /// `sender` is nil or a live `id<NSDraggingInfo>` whose `draggingPasteboard` is nil or a live

@@ -1,38 +1,18 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 //! Dark mode of the native Windows chrome: the window frames and the system's own menus.
 //!
-//! # What Qt does (reference behavior tag `v6.11.2`)
+//! # Windows Frame & Menu Chrome
 //!
-//! * **Window frames.** the Win32 window backend
-//!   sets `DWMWA_USE_IMMERSIVE_DARK_MODE` (20) and, if that fails, the pre-20H1 value 19.
-//!   It runs when a window is created while the scheme is dark, on
-//!   `QEvent::ApplicationPaletteChange` and, for every window, when
-//!   the effective colour scheme changes (theme change handling,
-//!   ). the Win32 window backend
-//!   first asks `shouldApplyDarkFrame`: top-level, not
-//!   `Qt::FramelessWindowHint`, not opted out with `darkmode=0`, and a palette whose text is
-//!   lighter than its window.
-//! * **Colour scheme.** effective color scheme resolution: an
-//!   application override (`requestColorScheme`), else the registry value, but `Light` when the
-//!   style part of dark mode is switched off.
-//! * **The `-platform windows:darkmode=N` option** (default
-//!   `DarkModeWindowFrames | DarkModeStyle`): `0` neither, `1` frames only, `2` frames and style
-//!   (`QNativeInterface::Private::the Win32 platform backend`).
-//! * **uxtheme: nothing.** Qt 6.11.2 never calls `SetPreferredAppMode`, `AllowDarkModeForWindow`,
-//!   `FlushMenuThemes` or `SetWindowTheme(.., "DarkMode_Explorer", ..)` (a search of `src/` finds
-//!   `SetWindowTheme` only in, for `L"explorer"`, and).
-//!   Qt draws its menus, scroll bars and controls itself from a dark palette, so it never needs
-//!   the system to theme them. Native `HMENU` pop-ups (`menus=native`, the Win32 platform backend) get no dark
-//!   treatment in Qt.
-//!
-//! # What this module adds
-//!
-//! The frames and the colour scheme follow Qt as above. ferrokit also opens real `HMENU` pop-ups
-//! (`Win32Menu`, the tray icon's menu), which Windows themes per process through
-//! undocumented `uxtheme.dll` exports. They are what a hand-written `enable_win32_dark_mode`
-//! in an application used to reach, so the app-level mode is driven from the same scheme
-//! ([`scheme_changed`], run for every change of the effective scheme, a
-//! `StyleHints::set_color_scheme` override included):
+//! * **Window frames.** Sets `DWMWA_USE_IMMERSIVE_DARK_MODE` (20) and, if that fails, the
+//!   pre-20H1 attribute 19 on top-level non-frameless windows when the effective colour scheme is
+//!   dark (unless opted out with `darkmode=0` or a light-window palette).
+//! * **Colour scheme.** Resolves from an application override, or else the Windows registry
+//!   `AppsUseLightTheme` value (falling back to `Light` when dark style is disabled).
+//! * **The `-platform windows:darkmode=N` option** (default `2`): `0` disables both, `1` themes
+//!   frames only, `2` themes frames and style.
+//! * **uxtheme.** Real `HMENU` pop-ups (`Win32Menu`, the tray icon's menu) are themed per process
+//!   through undocumented `uxtheme.dll` exports driven from [`scheme_changed`] (including
+//!   `StyleHints::set_color_scheme` overrides):
 //!
 //! | ordinal | export | used |
 //! |---|---|---|
@@ -48,11 +28,10 @@
 //!
 //! # Other platforms
 //!
-//! macOS: nothing to do here. `QStyleHints::setColorScheme` reaches `NSApp.appearance`
-//! ([`crate::theme::CocoaTheme`], as the Cocoa color scheme override) and
-//! AppKit gives `NSMenu`s, the menu bar and status item menus that appearance unless they set their
-//! own; neither Qt (the Cocoa platform backend) nor `cocoa_menu.rs` does. Linux: no native chrome to theme (the
-//! portal scheme only feeds [`crate::theme::UnixTheme`]); these functions do nothing there.
+//! macOS: `StyleHints::set_color_scheme` updates `NSApp.appearance` ([`crate::theme::CocoaTheme`]),
+//! and AppKit propagates that appearance to `NSMenu`s, the menu bar, and status item menus unless
+//! they set their own (`cocoa_menu.rs` leaves them unset). Linux: the portal scheme feeds
+//! [`crate::theme::UnixTheme`]; these functions do nothing there.
 
 #[cfg(any(windows, test))]
 use crate::theme::ColorScheme;
@@ -236,11 +215,8 @@ struct WindowRegistry {
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct WindowEntry {
-    /// Windows that draw no frame the scheme could darken. The scheme never writes anything for
-    /// them (neither the app-level window mode nor the frame attribute): `shouldApplyDarkFrame`
-    /// skips `Qt::FramelessWindowHint` windows. This is wider than Qt's test: ferrokit's
-    /// `CUSTOM_FRAMELESS`, `LAYERED` and `TOOLTIP` windows count too, because their caption is
-    /// drawn by the application or absent.
+    /// Windows that draw no frame the scheme could darken (`CUSTOM_FRAMELESS`, `LAYERED`, and
+    /// `TOOLTIP` windows draw their own caption or have none).
     frameless: bool,
     /// `set_window_backdrop` wrote the frame attribute from its own `dark_mode` (this value),
     /// which wins over the scheme until a `BackdropType::None` hands the frame back.
@@ -640,9 +616,8 @@ mod win {
     /// frame from the start; under a light one the pass finds a
     /// new window already light and writes nothing.
     ///
-    /// `frameless` windows draw no frame the scheme could darken. That is wider than Qt's
-    /// `Qt::FramelessWindowHint` test: ferrokit's `CUSTOM_FRAMELESS`, `LAYERED` and `TOOLTIP`
-    /// windows are counted too (their caption is drawn by the application, or absent).
+    /// `frameless` windows draw no frame the scheme could darken (`CUSTOM_FRAMELESS`,
+    /// `LAYERED`, and `TOOLTIP` windows draw their own caption or have none).
     pub(crate) fn window_created(hwnd: HWND, frameless: bool) {
         with_registry(|r| r.insert(hwnd as isize, frameless));
         // The theme may not be installed yet when the first window is made.
@@ -663,9 +638,7 @@ mod win {
     }
 
     /// Hands the frame back to the scheme and applies it now. Returns whether the scheme now
-    /// owns the frame. `false` means the caller keeps writing the frame itself: the window is
-    /// untracked, or frameless (the scheme never writes those, as Qt's `shouldApplyDarkFrame`
-    /// skips frameless windows).
+    /// owns the frame (`false` if the window is untracked or frameless).
     pub(crate) fn release_frame_to_scheme(hwnd: HWND) -> bool {
         let owned = with_registry(|r| r.release_to_scheme(hwnd as isize));
         if owned {
@@ -985,8 +958,7 @@ mod tests {
         assert_eq!(f(all, ColorScheme::Dark, false, false), Some(true));
         assert_eq!(f(all, ColorScheme::Light, false, false), Some(false));
         assert_eq!(f(all, ColorScheme::Unknown, false, false), Some(false));
-        // `Qt::FramelessWindowHint` (and ferrokit's wider notion): nothing is written at all,
-        // for any scheme.
+        // Frameless windows: nothing is written for any scheme.
         assert_eq!(f(all, ColorScheme::Dark, true, false), None);
         assert_eq!(f(all, ColorScheme::Light, true, false), None);
         assert_eq!(f(all, ColorScheme::Unknown, true, false), None);

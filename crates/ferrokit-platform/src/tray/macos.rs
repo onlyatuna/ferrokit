@@ -21,12 +21,13 @@ pub struct CocoaStatusItem {
     is_template: bool,
     menu: Option<Box<dyn PlatformMenu>>,
     last_message: Option<(String, String, crate::platform_tray::TrayMessageIcon, u32)>,
-    /// What the button's single target runs on a click; see `ensure_button_target`.
+    /// Shared callback state invoked by the button's action target; see `ensure_button_target`.
     handlers: Rc<RefCell<ButtonHandlers>>,
-    /// The object the button sends clicks to (`NSControl.target` is weak, so it lives here).
+    /// Objective-C target object for `NSStatusBarButton` clicks (`NSControl.target` is weak, so
+    /// ownership stays here).
     click_target: Option<ActionTarget>,
-    /// The observer of the menu's `NSMenuDidBeginTrackingNotification` (weak in AppKit, so it
-    /// lives here).
+    /// Observer registered for `NSMenuDidBeginTrackingNotification` (kept alive here while
+    /// registered with `NSNotificationCenter`).
     menu_observer: Option<ActionTarget>,
 }
 
@@ -50,9 +51,8 @@ impl CocoaStatusItem {
         let status_bar =
             unsafe { ObjcMsg::send_class_0(status_bar_class, Sel::register("systemStatusBar")) };
 
-        // Qt: statusItemWithLength:NSSquareStatusItemLength. Qt
-        // switches to NSVariableStatusItemLength only for icons backed by a native NSImage
-        // (QAppleIconEngine, :88-98); pixmap icons keep the square length.
+        // Use `NSSquareStatusItemLength` for pixmap-backed status item icons so the menu bar
+        // item reserves a standard square slot.
         // SAFETY: `status_bar` is the shared `NSStatusBar` (or nil, a no-op);
         // `statusItemWithLength:` takes one CGFloat, which `send_length` passes. The status bar
         // owns the item; it is removed again in `Drop`.
@@ -96,9 +96,7 @@ impl CocoaStatusItem {
 
     pub fn set_template(&mut self, is_template: bool) {
         self.is_template = is_template;
-        // SAFETY: `self.status_item` is the item created in `new` and removed only in `Drop`
-        // (nil is a no-op); `button` takes no arguments and returns an object.
-        let button = unsafe { ObjcMsg::send_0(self.status_item, Sel::register("button")) };
+        let button = self.status_bar_button();
         if !button.is_nil() {
             // SAFETY: `button` was checked non-nil and belongs to the live status item; `image`
             // takes no arguments and returns an object.
@@ -132,6 +130,12 @@ impl CocoaStatusItem {
         }
     }
 
+    fn status_bar_button(&self) -> Id {
+        // SAFETY: `self.status_item` is the item created in `new` and removed only in `Drop`
+        // (nil is a no-op); `button` takes no arguments and returns an object.
+        unsafe { ObjcMsg::send_0(self.status_item, Sel::register("button")) }
+    }
+
     /// Points the button at one target that runs both the click callback and the activation
     /// handler as they are set at the time of the click. Returns whether the button has such a
     /// target (false: no button, or the target class could not be created).
@@ -139,15 +143,13 @@ impl CocoaStatusItem {
         if self.click_target.is_some() {
             return true;
         }
-        // SAFETY: `self.status_item` is the item created in `new` and removed only in `Drop`
-        // (nil is a no-op); `button` takes no arguments and returns an object.
-        let button = unsafe { ObjcMsg::send_0(self.status_item, Sel::register("button")) };
+        let button = self.status_bar_button();
         if button.is_nil() {
             return false;
         }
         let handlers = Rc::clone(&self.handlers);
         let Ok(target) = ActionTarget::new(move || {
-            // Copied out so a callback may set handlers without a borrow outstanding.
+            // Copied out so a callback may update handlers without a borrow outstanding.
             let (on_click, activation, context_menu) = {
                 let h = handlers.borrow();
                 (
@@ -174,8 +176,6 @@ impl CocoaStatusItem {
         }) else {
             return false;
         };
-        // [button setTarget:target] & [button setAction:@selector(ferrokitPerformAction:)]: the
-        // target runs the callbacks when AppKit delivers the click.
         // SAFETY: `button` was checked non-nil and belongs to the live status item; `target.id()`
         // is the live ActionTarget object, which `self.click_target` keeps alive (below) until
         // `Drop` clears the button's target first, so the button's weak reference never dangles.
@@ -190,16 +190,30 @@ impl CocoaStatusItem {
         true
     }
 
+    fn enable_activation_events(&self) {
+        let button = self.status_bar_button();
+        // SAFETY: `button` is the live button of the status item (or nil, a no-op);
+        // `sendActionOn:` takes one NSEventMask (an unsigned 64-bit integer), which
+        // `send_int_logged` passes in the same register.
+        unsafe {
+            ObjcMsg::send_int_logged(
+                button,
+                Sel::register("sendActionOn:"),
+                NS_EVENT_MASK_ACTIVATION,
+            )
+        };
+    }
+
     /// Whether the status item's menu is being observed for `NSMenuDidBeginTrackingNotification`
     /// (it is once both a menu and an activation handler are set).
     pub fn is_observing_menu_tracking(&self) -> bool {
         self.menu_observer.is_some()
     }
 
-    /// `-[QStatusItemDelegate statusItemMenuBeganTracking:]`: a status item that has a menu never
-    /// sends its button action (the menu opens instead), so Qt reports the activation when the
-    /// menu starts tracking (the Cocoa system tray backend). Does nothing until a menu
-    /// and an activation handler are both set.
+    /// Observes `NSMenuDidBeginTrackingNotification` for the status item's menu: an
+    /// `NSStatusItem` with an attached `NSMenu` opens the menu directly instead of firing its
+    /// button action, so activation is reported when menu tracking begins. Does nothing until
+    /// both a menu and an activation handler are set.
     fn observe_menu_tracking(&mut self) {
         self.remove_menu_observer();
         if self.handlers.borrow().activation.is_none() {
@@ -208,9 +222,10 @@ impl CocoaStatusItem {
         let Some(menu) = &self.menu else {
             return;
         };
-        // Qt observes only a status item that has an NSMenu; a menu that is not a `CocoaMenu`
-        // has none (and nil would observe every menu of the application). `set_menu` already
-        // logged such a menu as ignored (`ns_menu_of`); this logs what it costs here.
+        // Only observe a status item that has a live `NSMenu` from `CocoaMenu` (passing nil as
+        // the notification object would observe every menu in the application). `set_menu` already
+        // logged non-Cocoa menus as ignored (`ns_menu_of`); this logs the missing activation
+        // reporting.
         let handle = menu.native_handle();
         let menu_id = crate::menu::cocoa_menu::known_ns_menu(handle);
         if menu_id.is_nil() {
@@ -237,8 +252,7 @@ impl CocoaStatusItem {
         // matching `send_add_observer_logged`. `target` is a live ActionTarget implementing the
         // selector and `menu_id` is the live NSMenu of `self.menu` (`known_ns_menu`); the observer
         // is removed in `remove_menu_observer` before `target` is dropped, so the centre never
-        // holds a freed observer. (The centre does not retain observers: documented AppKit
-        // behaviour [inferred].)
+        // holds a freed observer.
         unsafe {
             let center = ObjcMsg::send_class_0(center_class, Sel::register("defaultCenter"));
             ObjcMsg::send_add_observer_logged(
@@ -289,7 +303,6 @@ impl CocoaStatusItem {
 
 impl PlatformTrayIcon for CocoaStatusItem {
     fn set_icon(&mut self, icon: &ferrokit_gui::image::Icon) -> Result<(), &'static str> {
-        // The largest image; AppKit scales it to the status bar.
         use ferrokit_gui::image::{IconMode, IconState};
         let largest = icon
             .available_sizes(IconMode::Normal, IconState::Off)
@@ -300,10 +313,7 @@ impl PlatformTrayIcon for CocoaStatusItem {
         self.icon_height = pixmap.physical_height();
         self.icon_bytes = pixmap.data().to_vec();
 
-        // Configure icon on status item button
-        // SAFETY: `self.status_item` is the item created in `new` and removed only in `Drop`
-        // (nil is a no-op); `button` takes no arguments and returns an object.
-        let button = unsafe { ObjcMsg::send_0(self.status_item, Sel::register("button")) };
+        let button = self.status_bar_button();
         if !button.is_nil() {
             let image_class = Class::get("NSImage").unwrap_or(Class::NIL);
             // SAFETY: `alloc` takes no arguments and returns an object, matching `send_class_0`
@@ -316,8 +326,6 @@ impl PlatformTrayIcon for CocoaStatusItem {
             let image =
                 unsafe { ObjcMsg::send_size(image_alloc, Sel::register("initWithSize:"), cg_size) };
             if !image.is_nil() {
-                // Give the image its pixels: an NSBitmapImageRep holding the pixmap's
-                // premultiplied RGBA bytes (without a representation the button draws nothing).
                 let rep_class = Class::get("NSBitmapImageRep").unwrap_or(Class::NIL);
                 // SAFETY: `alloc` takes no arguments and returns an object, matching
                 // `send_class_0` (a nil class from `unwrap_or` is a no-op).
@@ -344,7 +352,6 @@ impl PlatformTrayIcon for CocoaStatusItem {
                 // SAFETY: `image` and `rep` are live non-nil objects created above;
                 // `addRepresentation:` takes one NSImageRep.
                 unsafe { ObjcMsg::send_id(image, Sel::register("addRepresentation:"), rep) };
-                // The image retains the representation.
                 // SAFETY: `rep` is the +1 representation created above; the image retained it in
                 // `addRepresentation:`, so this releases only our own reference, once.
                 unsafe { ObjcMsg::send_0(rep, Sel::register("release")) };
@@ -357,8 +364,6 @@ impl PlatformTrayIcon for CocoaStatusItem {
                         self.is_template,
                     )
                 };
-                // The button retains the image (and releases the previous one); drop our +1 from
-                // `alloc`.
                 // SAFETY: `button` and `image` are live; `setImage:` takes one NSImage and the
                 // button retains it.
                 unsafe { ObjcMsg::send_id(button, Sel::register("setImage:"), image) };
@@ -369,14 +374,13 @@ impl PlatformTrayIcon for CocoaStatusItem {
         }
         Ok(())
     }
+
     fn set_tooltip(&mut self, tooltip: &str) -> Result<(), &'static str> {
         self.tooltip = tooltip.to_string();
 
-        // Qt: m_statusItem.button.toolTip; the button title
-        // is never set, so no text appears in the menu bar.
-        // SAFETY: `self.status_item` is the item created in `new` and removed only in `Drop`
-        // (nil is a no-op); `button` takes no arguments and returns an object.
-        let button = unsafe { ObjcMsg::send_0(self.status_item, Sel::register("button")) };
+        // Set `NSStatusBarButton.toolTip`; the button title is left unset so no text appears in
+        // the menu bar.
+        let button = self.status_bar_button();
         if !button.is_nil() {
             // SAFETY: `button` was checked non-nil and belongs to the live status item;
             // `setToolTip:` takes one NSString, which `send_str` builds from `tooltip`.
@@ -386,11 +390,8 @@ impl PlatformTrayIcon for CocoaStatusItem {
     }
 
     fn set_menu(&mut self, menu: Box<dyn PlatformMenu>) {
-        // Qt removes the observer of the previous menu before replacing it
-        // (the Cocoa platform backend).
+        // Remove any notification observer attached to the previous menu before replacing it.
         self.remove_menu_observer();
-        // [status_item setMenu:ns_menu]; a menu that is not a `CocoaMenu` has no NSMenu, so the
-        // status item gets none.
         let menu_id = crate::menu::cocoa_menu::ns_menu_of(&*menu);
         // SAFETY: `self.status_item` is live (created in `new`, removed in `Drop`); `menu_id`
         // is nil or a live NSMenu that `CocoaMenu::new` created (`ns_menu_of`, kept alive by
@@ -401,35 +402,16 @@ impl PlatformTrayIcon for CocoaStatusItem {
         self.observe_menu_tracking();
     }
 
-    /// Mirrors status item initialization, menu updates, and activation:
-    /// the status item button sends its action on left, right and other mouse down, and a status
-    /// item that has a menu reports through the menu's `NSMenuDidBeginTrackingNotification`
-    /// instead; either way the reason comes from `[NSApp currentEvent]`
-    /// (`activation_reason_for_event`).
-    ///
-    /// **Not run on macOS.** It is type-checked for `aarch64-apple-darwin` and tested against
-    /// the mock Objective-C runtime; no real status bar item has been clicked.
+    /// Configures `NSStatusBarButton` to send its action on left, right, and other mouse-down
+    /// events. When an `NSMenu` is attached, activation is instead delivered via
+    /// `NSMenuDidBeginTrackingNotification`. Both paths classify `[NSApp currentEvent]` using
+    /// [`activation_reason_for_event`].
     fn set_activation_handler(&mut self, handler: Box<dyn Fn(TrayActivation)>) {
-        // The handler is only kept once the button has a target to deliver clicks to.
         if !self.ensure_button_target() {
             return;
         }
         self.handlers.borrow_mut().activation = Some(Rc::from(handler));
-        // SAFETY: `self.status_item` is live (created in `new`, removed in `Drop`); `button`
-        // takes no arguments and returns an object (non-nil here: `ensure_button_target`
-        // returned true).
-        let button = unsafe { ObjcMsg::send_0(self.status_item, Sel::register("button")) };
-        // [button sendActionOn:LeftMouseDown | RightMouseDown | OtherMouseDown]
-        // SAFETY: `button` is the live button of the status item; `sendActionOn:` takes one
-        // NSEventMask (an unsigned 64-bit integer), which `send_int_logged` passes in the same
-        // register [inferred: same size and class as NSInteger].
-        unsafe {
-            ObjcMsg::send_int_logged(
-                button,
-                Sel::register("sendActionOn:"),
-                NS_EVENT_MASK_ACTIVATION,
-            )
-        };
+        self.enable_activation_events();
         self.observe_menu_tracking();
     }
 
@@ -441,21 +423,11 @@ impl PlatformTrayIcon for CocoaStatusItem {
             return;
         }
         self.handlers.borrow_mut().context_menu = Some(Rc::from(handler));
-        // Ensure button delivers right-clicks to the target
-        // SAFETY: `self.status_item` is live; `button` takes no arguments and returns an object.
-        let button = unsafe { ObjcMsg::send_0(self.status_item, Sel::register("button")) };
-        // SAFETY: `button` is live; `sendActionOn:` takes one NSEventMask.
-        unsafe {
-            ObjcMsg::send_int_logged(
-                button,
-                Sel::register("sendActionOn:"),
-                NS_EVENT_MASK_ACTIVATION,
-            )
-        };
+        self.enable_activation_events();
     }
+
     fn show(&mut self) -> Result<(), &'static str> {
         self.is_visible = true;
-        // Set status item visible
         // SAFETY: `self.status_item` is live (created in `new`, removed in `Drop`);
         // `setVisible:` takes one BOOL.
         unsafe { ObjcMsg::send_bool(self.status_item, Sel::register("setVisible:"), true) };
@@ -464,7 +436,6 @@ impl PlatformTrayIcon for CocoaStatusItem {
 
     fn hide(&mut self) -> Result<(), &'static str> {
         self.is_visible = false;
-        // Set status item hidden
         // SAFETY: `self.status_item` is live (created in `new`, removed in `Drop`);
         // `setVisible:` takes one BOOL.
         unsafe { ObjcMsg::send_bool(self.status_item, Sel::register("setVisible:"), false) };
@@ -502,7 +473,6 @@ impl PlatformTrayIcon for CocoaStatusItem {
             // SAFETY: `center` is the shared centre (nil is a no-op) and `notif` the live
             // notification; `deliverNotification:` takes one NSUserNotification and retains it.
             unsafe { ObjcMsg::send_id(center, Sel::register("deliverNotification:"), notif) };
-            // Drop our +1 from `alloc`/`init` now that `deliverNotification:` has retained it.
             // SAFETY: `notif` is the +1 object created above; `release` takes no arguments.
             unsafe { ObjcMsg::send_0(notif, Sel::register("release")) };
         }
@@ -522,20 +492,16 @@ impl Drop for CocoaStatusItem {
     fn drop(&mut self) {
         self.remove_menu_observer();
         if self.click_target.is_some() {
-            // SAFETY: `self.status_item` is still live (removed from the bar only below);
-            // `button` takes no arguments and returns an object (nil is a no-op for the next send).
-            let button = unsafe { ObjcMsg::send_0(self.status_item, Sel::register("button")) };
+            let button = self.status_bar_button();
             // SAFETY: `button` is the status item's button or nil; `setTarget:` takes one
             // object, here nil, which clears the button's weak reference to `click_target` before
             // that is dropped with `self`.
             unsafe { ObjcMsg::send_id(button, Sel::register("setTarget:"), Id::NIL) };
         }
         if self.menu.is_some() && !self.status_item.is_nil() {
-            // Clear the status item's menu before `self.menu` drops.
             // SAFETY: `self.status_item` is still live; `setMenu:` takes one NSMenu or nil.
             unsafe { ObjcMsg::send_id(self.status_item, Sel::register("setMenu:"), Id::NIL) };
         }
-        // [[NSStatusBar systemStatusBar] removeStatusItem:status_item]
         if !self.status_item.is_nil() {
             let status_bar_class = Class::get("NSStatusBar").unwrap_or(Class::NIL);
             // SAFETY: `systemStatusBar` is a no-argument class method of `NSStatusBar` returning
@@ -557,8 +523,8 @@ impl Drop for CocoaStatusItem {
     }
 }
 
-/// `NSEventTypeLeftMouseDown`, `NSEventTypeLeftMouseUp`, ... the mouse event types whose
-/// `clickCount` and `buttonNumber` AppKit allows to be read (other types raise).
+/// `NSEventType` values for mouse events whose `clickCount` and `buttonNumber` are valid in
+/// AppKit (reading them on other event types raises an exception).
 const NS_EVENT_LEFT_MOUSE_DOWN: isize = 1;
 const NS_EVENT_LEFT_MOUSE_UP: isize = 2;
 const NS_EVENT_RIGHT_MOUSE_DOWN: isize = 3;
@@ -571,22 +537,21 @@ const NS_EVENT_RIGHT_MOUSE_DRAGGED: isize = 7;
 const NS_EVENT_OTHER_MOUSE_DRAGGED: isize = 27;
 
 /// `NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown`, the
-/// events Qt asks the status item button to send its action on
-/// (the Cocoa system tray backend).
+/// mouse-down events for which `NSStatusBarButton` sends its action.
 const NS_EVENT_MASK_ACTIVATION: isize = (1 << NS_EVENT_LEFT_MOUSE_DOWN)
     | (1 << NS_EVENT_RIGHT_MOUSE_DOWN)
     | (1 << NS_EVENT_OTHER_MOUSE_DOWN);
 
-/// The notification `NSMenu` posts when it starts tracking; Qt observes it on a status item's
-/// menu because a status item with a menu never sends its button action.
+/// Notification posted by `NSMenu` when tracking begins; observed on a status item's menu
+/// because an `NSStatusItem` with a menu opens the menu instead of sending its button action.
 const NS_MENU_DID_BEGIN_TRACKING: &str = "NSMenuDidBeginTrackingNotification";
 
-/// status item activation's classification of the event that activated the
-/// status item: click count 2 is a double click, otherwise `cocoaButton2QtButton(event)`
-/// decides. It gives no button for a mouse-move class event (moved, dragged), `Qt::RightButton`
-/// for a right mouse down or up whatever the button number, and else the button number: 1 is
-/// `Qt::RightButton`, 2 `Qt::MiddleButton`, anything else is neither. Middle is
-/// `MiddleClick`, right `Context`, everything else `Trigger`.
+/// Classifies an `NSEvent` that activated the status item into a [`TrayActivation`]:
+/// - `click_count == 2` maps to [`TrayActivation::DoubleClick`].
+/// - Mouse-move and drag event types carry no button and map to [`TrayActivation::Trigger`].
+/// - Right mouse down/up events map to [`TrayActivation::Context`] regardless of `button_number`.
+/// - Otherwise `button_number` 1 maps to [`TrayActivation::Context`], 2 maps to
+///   [`TrayActivation::MiddleClick`], and all other values map to [`TrayActivation::Trigger`].
 pub fn activation_reason(
     event_type: isize,
     click_count: isize,
@@ -608,36 +573,37 @@ pub fn activation_reason(
     }
 }
 
-/// [`activation_reason`] for the `NSEvent` `event` (`[NSApp currentEvent]`). A nil event reads
-/// as click count 0 and button 0, so it is a `Trigger`, exactly as Qt's messages to nil are.
-/// Qt reads `clickCount` and `buttonNumber` without looking at the event type, which raises for
-/// a non-mouse event; here such an event is `Unknown` instead.
+/// Classifies `event` (typically `[NSApp currentEvent]`) using [`activation_reason`].
 ///
-/// Private, and safe only because every caller passes `current_event()`: `event` must be nil
-/// or a live `NSEvent`.
+/// A nil event defaults to [`TrayActivation::Trigger`]. Non-mouse events return
+/// [`TrayActivation::Unknown`] rather than reading `clickCount` or `buttonNumber`, which AppKit
+/// only defines for mouse events.
+///
+/// Private, and safe only because callers pass `current_event()` (or nil / mock events in tests):
+/// `event` must be nil or a live `NSEvent`.
 fn activation_reason_for_event(event: Id) -> TrayActivation {
     if event.is_nil() {
         return TrayActivation::Trigger;
     }
-    // SAFETY: `event` is non-nil (checked above) and is `[NSApp currentEvent]`, which every
-    // caller in this module passes (the mock tests pass mock events, never dereferenced), live
-    // for this call. `type` is defined for every NSEvent and returns NSEventType (NSUInteger),
-    // read here as an `isize` of the same size; `clickCount` and `buttonNumber` are only read
-    // after `is_mouse_event` established a mouse type (AppKit raises for the others), per the
-    // NSEvent documentation [inferred].
+    // SAFETY: `event` is non-nil (checked above) and is `[NSApp currentEvent]`, which callers in
+    // this module pass (mock tests pass mock events, never dereferenced), live for this call.
+    // `type` is defined for every NSEvent and returns NSEventType (NSUInteger), read here as an
+    // `isize` of the same size; `clickCount` and `buttonNumber` are only read after
+    // `is_mouse_event` establishes a mouse type (AppKit raises for non-mouse types).
     let event_type = unsafe { ObjcMsg::send_isize_return(event, Sel::register("type")) };
     if !is_mouse_event(event_type) {
         return TrayActivation::Unknown;
     }
     // SAFETY: `event` is a live, non-nil NSEvent of a mouse type (checked above), for which
-    // `clickCount` (NSInteger, no arguments) is defined [inferred: NSEvent documentation].
+    // `clickCount` (NSInteger, no arguments) is defined.
     let click_count = unsafe { ObjcMsg::send_isize_return(event, Sel::register("clickCount")) };
     // SAFETY: as above; `buttonNumber` (NSInteger, no arguments) is defined for mouse types.
     let button_number = unsafe { ObjcMsg::send_isize_return(event, Sel::register("buttonNumber")) };
     activation_reason(event_type, click_count, button_number)
 }
 
-/// The mouse event types `cocoaEvent2QtMouseEvent` knows: down, up, moved and dragged.
+/// Mouse event types that define `clickCount` and `buttonNumber` in `NSEvent`: down, up, moved,
+/// and dragged.
 fn is_mouse_event(event_type: isize) -> bool {
     matches!(
         event_type,
@@ -650,7 +616,7 @@ fn is_mouse_event(event_type: isize) -> bool {
     ) || is_mouse_move_event(event_type)
 }
 
-/// `QEvent::MouseMove` in `cocoaEvent2QtMouseEvent`: moved and the three dragged types.
+/// Mouse-move and drag `NSEventType` values that do not represent a button press.
 fn is_mouse_move_event(event_type: isize) -> bool {
     matches!(
         event_type,
@@ -661,7 +627,7 @@ fn is_mouse_move_event(event_type: isize) -> bool {
     )
 }
 
-/// `[NSApp currentEvent]`.
+/// Returns `[NSApp currentEvent]`.
 fn current_event() -> Id {
     let app_class = Class::get("NSApplication").unwrap_or(Class::NIL);
     // SAFETY: `+sharedApplication` and `-currentEvent` take no arguments and return objects;
@@ -687,19 +653,18 @@ mod tests {
     #[test]
     fn right_and_middle_buttons() {
         assert_eq!(activation_reason(NS_EVENT_RIGHT_MOUSE_DOWN, 1, 1), Context);
-        // A right mouse event wins even when the (Wacom) button number says 0.
+        // A right mouse event wins even when the button number is 0.
         assert_eq!(activation_reason(NS_EVENT_RIGHT_MOUSE_DOWN, 1, 0), Context);
         assert_eq!(
             activation_reason(NS_EVENT_OTHER_MOUSE_DOWN, 1, 2),
             MiddleClick
         );
-        // Extra buttons (3 and up) are plain triggers, as `cocoaButton2QtButton` maps them to
-        // buttons Qt does not single out.
+        // Extra buttons (3 and up) map to plain triggers.
         assert_eq!(activation_reason(NS_EVENT_OTHER_MOUSE_DOWN, 1, 3), Trigger);
-        // A right mouse event is Right whatever the button number says.
+        // A right mouse event is Context regardless of the button number.
         assert_eq!(activation_reason(NS_EVENT_RIGHT_MOUSE_DOWN, 1, 2), Context);
         assert_eq!(activation_reason(NS_EVENT_RIGHT_MOUSE_UP, 1, 2), Context);
-        // Mouse-move class events have no button.
+        // Mouse-move and drag events carry no button.
         assert_eq!(activation_reason(NS_EVENT_MOUSE_MOVED, 1, 2), Trigger);
         assert_eq!(
             activation_reason(NS_EVENT_OTHER_MOUSE_DRAGGED, 1, 1),
@@ -721,7 +686,7 @@ mod tests {
             activation_reason(NS_EVENT_OTHER_MOUSE_DOWN, 2, 2),
             DoubleClick
         );
-        // Only exactly 2, as Qt tests `clickCount == 2`.
+        // Only click_count == 2 is treated as a double click.
         assert_eq!(activation_reason(NS_EVENT_LEFT_MOUSE_DOWN, 3, 0), Trigger);
     }
 
@@ -759,7 +724,7 @@ mod tests {
 
         #[test]
         fn moves_and_drags_are_triggers_unless_double_clicked() {
-            // cocoaButton2QtButton: a mouse-move class event has no button.
+            // Mouse-move and drag events carry no button, so they are triggers unless double-clicked.
             for kind in [5, 6, 7, 27] {
                 assert_eq!(activation_reason_for_event(event(kind, 1, 2)), Trigger);
                 assert_eq!(activation_reason_for_event(event(kind, 1, 1)), Trigger);

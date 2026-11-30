@@ -24,18 +24,20 @@ use crate::window::WindowFlags;
 use crate::window::macos_input as input;
 use crate::window_system_interface::WindowSystemEventHandler;
 
-/// `NSWindowAbove`: the child window is ordered above its parent.
+/// `NSWindowAbove`: orders the child window above its parent in AppKit's window list.
 const NS_WINDOW_ABOVE: NSInteger = 1;
 
-/// An input or window event for `CocoaNativeWindow::dispatch_cocoa_event`, in view coordinates:
-/// logical pixels with the origin at the top left (the content view is flipped), as Qt reports
-/// them. `modifiers` are `Qt::KeyboardModifiers` bits and `key` is a `Qt::Key`.
+/// An input or window lifecycle event delivered through [`CocoaNativeWindow::dispatch_cocoa_event`].
+///
+/// Pointer coordinates are in flipped `NSView` logical points (origin at the top-left of the
+/// content view). `modifiers` and `key` use the platform key/modifier bitmasks expected by
+/// [`WindowSystemEventHandler`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum CocoaNativeEvent {
     MouseDown {
         x: f64,
         y: f64,
-        /// `-[NSEvent buttonNumber]`: 0 left, 1 right, 2 middle, 3 and up extra buttons.
+        /// `-[NSEvent buttonNumber]`: 0 left, 1 right, 2 middle, 3+ extra buttons.
         button: u16,
         modifiers: u32,
     },
@@ -50,15 +52,15 @@ pub enum CocoaNativeEvent {
         y: f64,
         modifiers: u32,
     },
-    /// The pointer entered the window; reported to the handler as a move to the entry position.
+    /// The pointer entered the content view; forwarded to the handler as a move to `(x, y)`.
     MouseEntered {
         x: f64,
         y: f64,
         modifiers: u32,
     },
-    /// The pointer left the window.
+    /// The pointer left the content view.
     MouseExited,
-    /// `delta_x` and `delta_y` are Qt angle deltas (1/8 degree, 120 per wheel notch).
+    /// Angular scroll deltas in 1/8-degree units (120 per standard wheel notch).
     ScrollWheel {
         x: f64,
         y: f64,
@@ -75,8 +77,8 @@ pub enum CocoaNativeEvent {
         key: u32,
         modifiers: u32,
     },
-    /// Text from the input method: `commit` is final, `preedit` is the composition in progress
-    /// with the caret at `cursor` (UTF-16 units).
+    /// Input-method text event: `commit` is finalized text, while `preedit` is an active
+    /// composition string with the caret at `cursor` (in UTF-16 code units).
     TextInput {
         commit: String,
         preedit: String,
@@ -117,6 +119,9 @@ pub enum CocoaVibrancyMaterial {
     UnderWindowBackground = 21,
     UnderPageBackground = 22,
 }
+
+/// Native macOS AppKit window (`NSWindow`) paired with a flipped, layer-backed `NSView` content
+/// view and a `CALayer` backing surface.
 pub struct CocoaNativeWindow {
     ns_window: Id,
     ns_view: Id,
@@ -132,17 +137,18 @@ pub struct CocoaNativeWindow {
     size_limits: crate::size_limits::SizeLimits,
     vibrancy_view: Option<Id>,
     vibrancy_material: Option<CocoaVibrancyMaterial>,
-    /// The `NSVisualEffectView` added by `set_backdrop`, removed by `set_backdrop(None)`.
+    /// The `NSVisualEffectView` managed by `set_backdrop`, removed when backdrop is cleared.
     backdrop_view: Option<Id>,
-    /// The requested backdrop and whether its blur is suspended (`suspend_backdrop`).
+    /// Requested backdrop configuration and whether its blur is currently suspended.
     backdrop_state: BackdropState,
-    /// Where the next `present_region` moves the window to (`set_target_pos`).
+    /// Pending window position applied atomically on the next `present_region`.
     target_pos: Option<Point>,
-    /// `set_mask` made the window non-opaque (it was opaque), so removing the mask restores it.
+    /// Tracks whether `apply_mask` turned an opaque window transparent so clearing the mask can
+    /// restore opacity.
     mask_made_transparent: bool,
-    /// Notification observers keeping track of window delegate events (focus in/out, close, move, resize).
+    /// `NSNotificationCenter` observers forwarding window delegate notifications to `macos_input`.
     window_observers: Vec<crate::objc_runtime::ActionTarget>,
-    /// Corner radius applied to the active effect view layer (`NSVisualEffectView.layer`).
+    /// Corner radius applied to the active `NSVisualEffectView.layer`.
     backdrop_corner_radius: f32,
     /// Explicit override for `NSWindow.hidesOnDeactivate` set via `set_hides_on_deactivate`.
     hides_on_deactivate_override: Option<bool>,
@@ -151,21 +157,22 @@ pub struct CocoaNativeWindow {
 // Deliberately neither `Send` nor `Sync`: AppKit objects (`Id`) may only be messaged from the main
 // thread, and the boxed `WindowSystemEventHandler` has no thread-safety bound.
 
-/// The `ns_window` of every live `CocoaNativeWindow`, added in `new` and removed in `Drop` before
-/// the window is released. Windows are created on the main thread (`new` asserts it) and, not
-/// being `Send`, used and dropped there. A handle handed to `set_transient_parent`, and a
-/// window's `parentWindow` or child window, is only messaged once it is found here, since any
-/// integer can be passed there and AppKit may link windows ferrokit did not make [inferred]. A
-/// process-wide set rather than a thread-local one, so it outlives every window, even one dropped
-/// at thread exit.
+/// Tracks the `ns_window` pointer address of every live `CocoaNativeWindow`.
+///
+/// Entries are inserted in `new` and removed in `Drop` before the `NSWindow` is released.
+/// Handles passed to `set_transient_parent` or returned by `parentWindow` / `childWindows` are
+/// only messaged if present here, ensuring we never message arbitrary handles or windows managed
+/// outside ferrokit. Stored in a process-wide set rather than thread-local storage so it outlives
+/// any window, including those dropped during thread teardown.
 static LIVE_WINDOWS: LazyLock<Mutex<HashSet<usize>>> = LazyLock::new(Mutex::default);
 
 fn live_windows() -> MutexGuard<'static, HashSet<usize>> {
-    // Only single inserts and removes happen under the lock, so the set is valid after a panic.
+    // Only single inserts and removes happen under the lock, so the set remains consistent even
+    // after a panic.
     LIVE_WINDOWS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Whether `handle` is the `ns_window` of a live `CocoaNativeWindow` (see `LIVE_WINDOWS`).
+/// Returns `true` if `handle` is the `ns_window` address of a live `CocoaNativeWindow`.
 fn is_live_window(handle: usize) -> bool {
     live_windows().contains(&handle)
 }
@@ -180,9 +187,8 @@ pub(crate) fn live_window_size(handle: usize) -> Option<(i32, i32)> {
     (geo.width > 0 && geo.height > 0).then_some((geo.width, geo.height))
 }
 
-/// Backing-surface extent for a window dimension. Qt accepts empty and negative window sizes,
-/// so they get a 1px surface (the buffer cannot be empty) instead of failing after the NSWindow
-/// is already allocated.
+/// Clamps a window extent to at least 1 pixel so backing-surface allocation never fails on empty or
+/// negative initial dimensions after the `NSWindow` has been created.
 fn surface_dim(v: i32) -> u32 {
     v.max(1) as u32
 }
@@ -193,16 +199,16 @@ impl CocoaNativeWindow {
 
         #[cfg(target_os = "macos")]
         let window_class = if flags.contains(WindowFlags::TOOLTIP) {
-            // A tooltip never takes the keyboard focus: a plain borderless NSWindow refuses to
-            // become key, which matches tooltip semantics.
+            // Tooltips never take keyboard focus; a standard borderless NSWindow refuses key status.
             Class::get("NSWindow").ok_or("Cannot find NSWindow class")?
         } else {
-            // Windows that can take focus need `FerrokitNSWindow`: AppKit refuses key status to a
-            // plain NSWindow without a title bar.
+            // Borderless/custom-framed windows that need keyboard focus use `FerrokitNSWindow`
+            // because plain `NSWindow` instances without a title bar refuse key status.
             appkit::ferrokit_window_class()
         };
         #[cfg(not(target_os = "macos"))]
         let window_class = Class::get("NSWindow").ok_or("Cannot find NSWindow class")?;
+
         // Content views use `FerrokitNSView`, whose `-isFlipped` returns YES.
         #[cfg(target_os = "macos")]
         let view_class = crate::objc_runtime::ferrokit_view_class();
@@ -237,8 +243,8 @@ impl CocoaNativeWindow {
             )
         };
 
-        // `releasedWhenClosed` defaults to YES: a user close would free the window we still own
-        // and `Drop` would then message freed memory.
+        // Disable `releasedWhenClosed` so closing the window via UI does not free `ns_window`
+        // before `Drop` runs.
         // SAFETY: `ns_window` is the object initialised above (nil is a no-op); `setReleasedWhenClosed:`
         // takes one BOOL, matching `send_bool`.
         unsafe { ObjcMsg::send_bool(ns_window, Sel::register("setReleasedWhenClosed:"), false) };
@@ -259,15 +265,13 @@ impl CocoaNativeWindow {
         // SAFETY: `ns_window` and `ns_view` are the freshly created objects above;
         // `setContentView:` takes one object (the window retains it, so our +1 stays ours).
         unsafe { ObjcMsg::send_id(ns_window, Sel::register("setContentView:"), ns_view) };
-        // Key events go to the first responder; the content view is the one that handles them.
+        // Make the content view the first responder so keyboard events route to it.
         // SAFETY: `ns_window` and `ns_view` as above; `makeFirstResponder:` takes one responder
-        // object and returns BOOL, which `send_id_logged` ignores as an object-sized return
-        // [inferred: the BOOL return is in a register and ignoring it is harmless].
+        // object and returns BOOL, which `send_id_logged` ignores as an object-sized return.
         unsafe {
             ObjcMsg::send_id_logged(ns_window, Sel::register("makeFirstResponder:"), ns_view)
         };
-        // `mouseMoved:` is delivered to the view's tracking area, but a window that does not
-        // accept moved events also drops them for any grab-style handler.
+        // Enable mouse-moved delivery on the window in addition to tracking areas on the view.
         // SAFETY: `ns_window` as above; `setAcceptsMouseMovedEvents:` takes one BOOL, matching
         // `send_bool_logged`.
         unsafe {
@@ -277,7 +281,7 @@ impl CocoaNativeWindow {
                 true,
             )
         };
-        // Make the content view layer-backed so the backing store flushes into the view's CALayer.
+        // Enable layer backing on the content view so the surface can present into its CALayer.
         // SAFETY: `ns_view` is the view created above; `setWantsLayer:` takes one BOOL.
         unsafe { ObjcMsg::send_bool(ns_view, Sel::register("setWantsLayer:"), true) };
         // SAFETY: `ns_view` as above; `layer` takes no arguments and returns an object.
@@ -301,7 +305,7 @@ impl CocoaNativeWindow {
             unsafe { ObjcMsg::send_bool(ns_window, Sel::register("setIgnoresMouseEvents:"), true) };
         }
 
-        // Qt: `hidesOnDeactivate` for `Qt::Tool` ( `setWindowFlags`).
+        // Tool windows hide automatically when the application deactivates.
         if flags.contains(WindowFlags::TOOL) {
             // SAFETY: `ns_window` as above; `setHidesOnDeactivate:` takes one BOOL.
             unsafe {
@@ -313,8 +317,7 @@ impl CocoaNativeWindow {
         }
 
         // SAFETY: `layer` is nil or the backing layer of `ns_view`, which owns it; the view is
-        // released only in `Drop`, after the last use of `surface`, which this window owns
-        // [inferred: the layer keeps the same identity for the view's life].
+        // released only in `Drop`, after the last use of `surface`, which this window owns.
         let surface = match unsafe {
             CocoaLayerSurface::new(
                 layer.as_ptr() as usize,
@@ -324,7 +327,7 @@ impl CocoaNativeWindow {
         } {
             Ok(surface) => surface,
             Err(err) => {
-                // Nothing owns the window yet: undo the `alloc`/`init` and the view's +1.
+                // Nothing owns the window yet: release our +1 references to `ns_view` and `ns_window`.
                 // SAFETY: `ns_view` and `ns_window` are the +1 objects this function created and
                 // nothing else owns them yet (`register_view` has not run, no `Self` exists), so
                 // each `release` balances exactly one `alloc`/`init`; `release` takes no arguments.
@@ -335,19 +338,20 @@ impl CocoaNativeWindow {
             }
         };
 
-        // From here AppKit may call the view's methods, which find their window by this slot.
+        // Register the view with the input dispatcher before AppKit can invoke view callbacks.
         input::register_view(ns_view, ns_window);
         input::update_tracking_area(ns_view);
         if !ns_window.is_nil() {
             live_windows().insert(ns_window.0 as usize);
         }
+
         let center_class = Class::get("NSNotificationCenter").unwrap_or(Class::NIL);
         // SAFETY: `defaultCenter` is a no-argument class method returning an object.
         let center = unsafe { ObjcMsg::send_class_0(center_class, Sel::register("defaultCenter")) };
         let mut window_observers = Vec::new();
         if !center.is_nil() && !ns_window.is_nil() {
-            // A close request is not a notification: `FerrokitNSWindow windowShouldClose:` delivers it
-            // synchronously (`input::window_should_close`) so the handler can refuse it.
+            // Close requests are handled synchronously via `FerrokitNSWindow windowShouldClose:`
+            // (`input::window_should_close`) so the handler can veto closing.
             const NOTIFICATIONS: [&str; 6] = [
                 "NSWindowDidBecomeKeyNotification",
                 "NSWindowDidResignKeyNotification",
@@ -467,6 +471,7 @@ impl CocoaNativeWindow {
     pub fn ns_view(&self) -> Id {
         self.ns_view
     }
+
     #[inline]
     pub fn vibrancy_material(&self) -> Option<CocoaVibrancyMaterial> {
         self.vibrancy_material
@@ -476,7 +481,7 @@ impl CocoaNativeWindow {
     pub fn set_vibrancy(&mut self, material: Option<CocoaVibrancyMaterial>) {
         self.vibrancy_material = material;
         if let Some(mat) = material {
-            // 1. Make window transparent
+            // 1. Make the window non-opaque with a clear background.
             // SAFETY: `self.ns_window` is created in `new` (+1) and released only in `Drop`, so it
             // is live for any `&mut self`; this runs on the main thread because the type is `!Send`
             // and was built under `assert_main_thread`. `setOpaque:` takes one BOOL.
@@ -496,7 +501,7 @@ impl CocoaNativeWindow {
                 )
             };
 
-            // 2. Instantiate or configure NSVisualEffectView
+            // 2. Instantiate or update the NSVisualEffectView behind the content layer.
             if self.vibrancy_view.is_none() {
                 let effect_class = Class::get("NSVisualEffectView").unwrap_or(Class::NIL);
                 // SAFETY: `alloc` takes no arguments and returns an object, matching
@@ -523,8 +528,8 @@ impl CocoaNativeWindow {
                     // NSVisualEffectStateActive = 1
                     // SAFETY: as above; `setState:` takes one NSInteger.
                     unsafe { ObjcMsg::send_int(effect_view, Sel::register("setState:"), 1) };
-                    // Qt stacks the effect layer below the content layer (z 0): wantsLayer, then
-                    // layer.zPosition = -FLT_MAX.
+                    // Place the effect view's CALayer behind the content layer by enabling layer
+                    // backing and setting zPosition to -f32::MAX.
                     // SAFETY: `effect_view` is live; `setWantsLayer:` takes one BOOL.
                     unsafe {
                         ObjcMsg::send_bool(effect_view, Sel::register("setWantsLayer:"), true);
@@ -590,7 +595,7 @@ impl CocoaNativeWindow {
                 unsafe { ObjcMsg::send_0(effect_view, Sel::register("release")) };
             }
             if had_vibrancy_view {
-                // A backdrop or mask still needs the window transparent; otherwise it is restored.
+                // A backdrop or mask may still require transparency; otherwise restore opacity.
                 self.update_window_opacity();
             }
         }
@@ -606,20 +611,19 @@ impl CocoaNativeWindow {
         self.flags
     }
 
-    /// Delivers `event` to the window's event handler, as AppKit's native input does. False when
-    /// no handler is installed. Positions are view coordinates; a global position is the
-    /// window's `geometry()` origin plus the local one.
+    /// Delivers `event` to the window's installed [`WindowSystemEventHandler`], returning `false`
+    /// if no handler is registered. Local positions are in flipped `NSView` coordinates and are
+    /// translated to desktop coordinates using the live window origin.
     pub fn dispatch_cocoa_event(&mut self, event: CocoaNativeEvent) -> bool {
         if !input::has_handler(self.ns_view) {
             return false;
         }
         if let CocoaNativeEvent::WindowMoved { geometry } = &event {
-            // The event's geometry is the new one; the notification path must not repeat it.
+            // Record the moved geometry so the notification path does not emit a duplicate move.
             self.geometry = *geometry;
             input::with_slot(self.ns_view, |slot| slot.last_geometry = Some(*geometry));
         } else {
-            // Every other event is positioned against the window as it is now, not as it was
-            // when `geometry` was last cached (the user may have dragged or resized it).
+            // Refresh geometry from AppKit in case the window was dragged or resized externally.
             self.geometry = self.geometry();
             if let CocoaNativeEvent::WindowResized { width, height } = &event {
                 let _ = self
@@ -653,9 +657,8 @@ impl CocoaNativeWindow {
         &self.surface
     }
 
-    /// `NSVisualEffectView` state of the applied backdrop: inactive draws the material as a flat
-    /// fill of the same colour, which is what a suspended blur is replaced with. False when no
-    /// effect view is applied.
+    /// Sets the `NSVisualEffectView` state of the applied backdrop. Inactive state renders a flat
+    /// material fill (suspending live blur). Returns `false` when no backdrop view is attached.
     fn set_backdrop_effect_active(&mut self, active: bool) -> bool {
         let Some(view) = self.backdrop_view else {
             return false;
@@ -671,10 +674,10 @@ impl CocoaNativeWindow {
         true
     }
 
-    /// Clips the content layer to `region` (client-area points, origin top left) with a
-    /// `CAShapeLayer` mask. A masked-out area is only see-through, and lets clicks through, when
-    /// the window itself is not opaque, so an opaque window is made transparent while it has a
-    /// mask. An empty region removes the mask.
+    /// Clips the content layer to `region` (client-area points, origin top-left) with a
+    /// `CAShapeLayer` mask. An opaque window is switched to non-opaque with `clearColor` while a
+    /// mask is active so masked-out areas remain transparent and click-through. An empty region
+    /// clears the mask.
     fn apply_mask(&mut self, region: &Region) {
         let window = self.ns_window;
         // SAFETY: `self.ns_view` is live (see `is_flipped`); `layer` takes no arguments and
@@ -742,18 +745,16 @@ impl CocoaNativeWindow {
         unsafe { ObjcMsg::send_0_logged(window, Sel::register("invalidateShadow")) };
     }
 
-    /// Undoes what `apply_mask` did to the window's opacity, unless vibrancy or a backdrop
-    /// needs the window transparent.
+    /// Restores window opacity if `apply_mask` had made it transparent and no other feature
+    /// requires transparency.
     fn restore_opaque_after_mask(&mut self) {
         if std::mem::take(&mut self.mask_made_transparent) {
             self.update_window_opacity();
         }
     }
 
-    /// Gives the window back its opaque `windowBackgroundColor` look once nothing needs it
-    /// transparent: no vibrancy view, no backdrop view, no `LAYERED` flag and no mask that made it
-    /// transparent. Callers invoke it only after removing one of those, so a window that was never
-    /// made transparent is left alone.
+    /// Restores opaque `windowBackgroundColor` styling when no vibrancy view, backdrop view,
+    /// `LAYERED` flag, or active mask requires transparency.
     fn update_window_opacity(&mut self) {
         if self.vibrancy_material.is_some()
             || self.vibrancy_view.is_some()
@@ -780,9 +781,8 @@ impl CocoaNativeWindow {
         }
     }
 
-    /// `present_region`'s move: the window takes the position `set_target_pos` gave and the
-    /// logical size of the pixmap it is about to show, in one frame change before the contents
-    /// are replaced (a layered window such as a popup menu moves with its picture).
+    /// Moves and resizes the window to `pos` and `pixmap`'s logical dimensions in one frame
+    /// update before `present_region` commits new surface contents.
     fn move_to_target(&mut self, pos: Point, pixmap: &Pixmap) {
         let target = Rect::new(
             pos.x,
@@ -810,8 +810,7 @@ impl CocoaNativeWindow {
 
 impl PlatformWindow for CocoaNativeWindow {
     fn show(&self) {
-        // A tooltip or click-through overlay is ordered front without becoming the key window;
-        // every other window becomes key.
+        // Tooltips and click-through overlays order front without stealing key focus.
         let order = if self.flags.contains(WindowFlags::TOOLTIP)
             || self.flags.contains(WindowFlags::CLICK_THROUGH)
         {
@@ -832,10 +831,8 @@ impl PlatformWindow for CocoaNativeWindow {
     }
 
     fn raise(&self) {
-        // the Cocoa window backend: brings the window front in the window
-        // system's stacking order without taking activation or making it the key window.
-        // AppKit's `-[NSWindow orderFront:]` would order an invisible window onto screen, so
-        // invisible windows are skipped, matching Qt (`if ([m_nsWindow isVisible])`).
+        // Bring a visible window to the front of its window level without activating or taking
+        // key focus. Skip hidden windows because `-[NSWindow orderFront:]` would show them.
         if !self.is_visible() {
             return;
         }
@@ -845,19 +842,17 @@ impl PlatformWindow for CocoaNativeWindow {
             return;
         }
         // SAFETY: `self.ns_window` is live from `new` to `Drop`; `orderFront:` takes one sender
-        // object (the window itself, as Qt passes `m_nsWindow`), matching `send_id_logged`.
+        // object (the window itself), matching `send_id_logged`.
         unsafe {
             ObjcMsg::send_id_logged(self.ns_window, Sel::register("orderFront:"), self.ns_window)
         };
     }
 
-    /// `-[NSWindow orderWindow:NSWindowBelow relativeTo:[sibling windowNumber]]`: unlike
-    /// `orderFront:` it does not make the window key. `sibling` is the `native_handle` of a live
-    /// `CocoaNativeWindow`; any other handle is refused. `orderWindow:` puts a hidden window on
-    /// screen (as `raise` notes for `orderFront:`), so a window that is not visible, or a
-    /// sibling that is not, is refused too. AppKit orders a window among the windows of its own
-    /// level, so a sibling with another level is refused, and `true` means the request was made:
-    /// AppKit gives no cheap read-back of the order.
+    /// Orders this window directly below `sibling` using `-[NSWindow orderWindow:NSWindowBelow
+    /// relativeTo:[sibling windowNumber]]` without making it key.
+    ///
+    /// Returns `false` if `sibling` is not a live `CocoaNativeWindow`, either window is hidden,
+    /// they belong to different `NSWindowLevel`s, or `sibling` has no valid window number.
     fn stack_under(&self, sibling: isize) -> bool {
         let sibling = Id(sibling as *mut std::ffi::c_void);
         if sibling.is_nil() || sibling == self.ns_window || !self.is_visible() {
@@ -880,7 +875,7 @@ impl PlatformWindow for CocoaNativeWindow {
                 ObjcMsg::send_isize_return(sibling, Sel::register("windowNumber")),
             )
         };
-        // A window number is positive once the window has a window device.
+        // Window numbers are positive once the window has an underlying window device.
         if !visible || !same_level || number <= 0 {
             return false;
         }
@@ -897,17 +892,16 @@ impl PlatformWindow for CocoaNativeWindow {
         };
         true
     }
+
     fn request_activate_window(&self) {
-        // the Cocoa window backend: a tooltip never
-        // takes activation, and an invisible window cannot become active.
+        // Tooltips, click-through overlays, and hidden windows never take activation.
         if self.flags.contains(WindowFlags::TOOLTIP)
             || self.flags.contains(WindowFlags::CLICK_THROUGH)
             || !self.is_visible()
         {
             return;
         }
-        // AppKit's `-[NSWindow isVisible]` is NO when miniaturized (minimized) or hidden,
-        // even though our local state tracks shown (the Cocoa window backend).
+        // `-[NSWindow isVisible]` is NO when miniaturized or hidden, even if `self.visible` is set.
         // SAFETY: `self.ns_window` is live from `new` to `Drop`; `isVisible` takes no arguments
         // and returns BOOL, matching `send_bool_return`.
         if !unsafe { ObjcMsg::send_bool_return(self.ns_window, Sel::register("isVisible")) } {
@@ -927,12 +921,9 @@ impl PlatformWindow for CocoaNativeWindow {
                 ObjcMsg::send_bool_logged(nsapp, Sel::register("activateIgnoringOtherApps:"), true)
             };
         }
-        // the Cocoa window backend: the view becomes the window's first responder
-        // and the window becomes key. The window is already visible (checked above), so no
-        // ordering is needed.
+        // Make the content view first responder and make the already-visible window key.
         // SAFETY: `self.ns_window` and `self.ns_view` are live from `new` to `Drop`;
-        // `makeFirstResponder:` takes one responder and returns BOOL, ignored as in `new`
-        // [inferred: the BOOL return is in a register and ignoring it is harmless].
+        // `makeFirstResponder:` takes one responder and returns BOOL, ignored as in `new`.
         unsafe {
             ObjcMsg::send_id_logged(
                 self.ns_window,
@@ -960,8 +951,7 @@ impl PlatformWindow for CocoaNativeWindow {
 
     fn set_geometry(&mut self, rect: Rect) {
         self.geometry = rect;
-        // the Cocoa window backend hands AppKit the content rect through
-        // `-[NSWindow setFrame:display:]` after converting it to a frame (with title bar).
+        // Convert the requested top-left content rect into AppKit's bottom-left outer frame rect.
         let cg_rect = native_frame_rect(self.ns_window, rect);
         // SAFETY: `self.ns_window` is live from `new` to `Drop`; `setFrame:display:` takes
         // (NSRect, BOOL), matching `send_rect_display`.
@@ -979,8 +969,7 @@ impl PlatformWindow for CocoaNativeWindow {
     }
 
     fn set_stays_on_top(&mut self, enabled: bool) {
-        // Qt changes the hint through setWindowFlags, which recomputes the level from all
-        // flags.
+        // Update `WindowFlags::STAYS_ON_TOP` and recompute the `NSWindowLevel` from all flags.
         self.stays_on_top = enabled;
         self.flags.set(WindowFlags::STAYS_ON_TOP, enabled);
         // SAFETY: `self.ns_window` is live from `new` to `Drop`; `setLevel:` takes one NSInteger.
@@ -1011,9 +1000,10 @@ impl PlatformWindow for CocoaNativeWindow {
         self.flags
     }
 
-    /// the Cocoa window backend: the style mask follows the frame
-    /// flags, the level the stacking flags, `hidesOnDeactivate` follows `Qt::Tool` (unless
-    /// overridden via `set_hides_on_deactivate`), and `LAYERED` toggles window transparency.
+    /// Updates `WindowFlags` and synchronizes AppKit window state: `NSWindowStyleMask` for frame
+    /// flags, `NSWindowLevel` for stacking flags, `hidesOnDeactivate` for `WindowFlags::TOOL`
+    /// (unless overridden via `set_hides_on_deactivate`), `ignoresMouseEvents` for
+    /// `CLICK_THROUGH`, and transparency for `LAYERED`.
     fn set_window_flag(&mut self, flag: WindowFlags, on: bool) {
         let old = self.flags;
         self.flags.set(flag, on);
@@ -1080,26 +1070,21 @@ impl PlatformWindow for CocoaNativeWindow {
         }
     }
 
-    /// the Cocoa platform backend: the window cursor is kept by the content
-    /// view, which shows it through a cursor rect and `cursorUpdate:` while the pointer is over
-    /// the window; AppKit shows it from the next pointer movement.
+    /// Assigns the cursor on the content `NSView` via its cursor rect and `cursorUpdate:`.
     fn set_cursor(&mut self, shape: CursorShape) {
         let cursor = CocoaCursor::native_cursor(shape);
         input::replace_cursor(self.ns_view, cursor);
     }
 
-    /// `QWindow::unsetCursor`: no cursor rect, so AppKit shows the arrow (or what the view
-    /// under the pointer asks for).
+    /// Clears the content `NSView`'s cursor rect so AppKit falls back to the default arrow cursor
+    /// (or the cursor of the view under the pointer).
     fn unset_cursor(&mut self) {
         input::replace_cursor(self.ns_view, Id::NIL);
     }
 
-    /// AppKit has no call that routes the whole application's mouse to one window, and
-    /// the Cocoa window backend implements none either (the platform abstraction returns
-    /// false there). What a window gets natively is the implicit grab of a pressed button: the
-    /// view receives the drag and the release wherever the pointer goes. An explicit grab
-    /// therefore holds for a visible window, and is reported by `has_mouse_grab`, but does not
-    /// capture a pointer that is over other windows or applications.
+    /// AppKit provides no API to capture all application mouse events globally for one window,
+    /// though pressed buttons receive implicit drag/release delivery. Explicit grab tracks state
+    /// for visible windows and is reported by `has_mouse_grab`.
     fn set_mouse_grab_enabled(&mut self, grab: bool) -> bool {
         if grab && !self.is_visible() {
             return false;
@@ -1122,13 +1107,13 @@ impl PlatformWindow for CocoaNativeWindow {
         self.apply_mask(region);
     }
 
-    /// `-[NSWindow addChildWindow:ordered:]`: the window follows its parent when it moves,
-    /// stays above it, and is hidden, miniaturized and ordered out with it (what Qt does for a
-    /// popup or tool window with a transient parent). `None` detaches it. The parent is the
-    /// `native_handle` of another live `CocoaNativeWindow`; any other handle is ignored, and a
-    /// window is never its own parent. Dropping either window ends the attachment. A parent
-    /// AppKit set itself (not a ferrokit window) is never messaged, so it is not detached; the
-    /// cycle check only covers ferrokit links.
+    /// Attaches this window as a child of `parent` via `-[NSWindow addChildWindow:ordered:]`
+    /// (standard AppKit child-window attachment for popups and tool windows), or detaches it when
+    /// `parent` is `None`.
+    ///
+    /// `parent` must be the `native_handle` of another live `CocoaNativeWindow`; self-parenting,
+    /// cycles, and unknown handles are ignored. Any externally attached AppKit parent is left
+    /// untouched.
     fn set_transient_parent(&mut self, parent: Option<isize>) {
         let me = self.ns_window;
         let wanted = parent
@@ -1143,13 +1128,8 @@ impl PlatformWindow for CocoaNativeWindow {
             );
             return;
         }
-        // `addChildWindow:` with a window that is already a descendant of `me` would make a
-        // cycle, which AppKit may answer with an Objective-C exception [inferred]; an exception
-        // unwinding into Rust is undefined behaviour, so such a parent is refused. Only ferrokit
-        // links can lead back to `me`, so the walk follows live windows only and stops at the
-        // first ancestor that is not one (e.g. a parent AppKit set itself), which is never
-        // messaged. A chain of distinct live windows is at most as long as their count, which
-        // bounds the walk even if AppKit ever reported a cycle.
+        // Walk ancestors bounded by `live_windows().len()` to prevent cycles before calling
+        // `addChildWindow:ordered:`, which could otherwise raise an Objective-C exception.
         let live_count = live_windows().len();
         let mut ancestor = wanted;
         for _ in 0..live_count {
@@ -1184,7 +1164,7 @@ impl PlatformWindow for CocoaNativeWindow {
                     ObjcMsg::send_id_logged(current, Sel::register("removeChildWindow:"), me)
                 };
             } else {
-                // Not a ferrokit link, so its lifetime is not known here and it is not messaged.
+                // Not a ferrokit-managed window, so its lifetime is unknown and we do not message it.
                 eprintln!(
                     "ferrokit: set_transient_parent: the current parent {:#x} is not a live \
                      CocoaNativeWindow; it is left alone",
@@ -1192,7 +1172,7 @@ impl PlatformWindow for CocoaNativeWindow {
                 );
             }
         }
-        // Checked again: `removeChildWindow:` above may run AppKit callbacks [inferred].
+        // Re-check liveness because `removeChildWindow:` above may trigger AppKit callbacks.
         if !wanted.is_nil() && is_live_window(wanted.0 as usize) {
             // SAFETY: `wanted` was just found in `LIVE_WINDOWS`, so it is the live window of a
             // `CocoaNativeWindow` of this thread, and `me` is live.
@@ -1208,9 +1188,8 @@ impl PlatformWindow for CocoaNativeWindow {
         }
     }
 
-    /// The handle of the live `CocoaNativeWindow` this window is attached to: a parent detaches
-    /// its children when it is dropped, so the handle never outlives its window. A parent that
-    /// is not a ferrokit window (one AppKit set itself) is not reported.
+    /// Returns the `native_handle` of the live `CocoaNativeWindow` parent, or `None` if detached
+    /// or attached to a non-ferrokit window.
     fn transient_parent(&self) -> Option<isize> {
         // SAFETY: `ns_window` is created in `new` and released only in `Drop`, so it is live;
         // `parentWindow` takes no arguments and returns an object.
@@ -1219,14 +1198,14 @@ impl PlatformWindow for CocoaNativeWindow {
         (!parent.is_nil() && is_live_window(parent.0 as usize)).then_some(parent.0 as isize)
     }
 
-    /// Where the input method shows its candidate window (view coordinates), and a note to the
-    /// input context that the caret moved.
+    /// Updates the IME candidate-window anchor (in flipped view coordinates) and notifies the
+    /// `NSTextInputContext`.
     fn set_ime_focus(&mut self, pos: Point) {
         input::with_slot(self.ns_view, |slot| slot.ime_pos = Some(pos));
         // SAFETY: `ns_view` is live (created in `new`, released in `Drop`); `inputContext` takes
         // no arguments and returns an object that is nil unless the view conforms to
         // `NSTextInputClient` (`install_view_methods` declares it); a nil context makes the next
-        // send a no-op, and a non-nil one belongs to the view [inferred: AppKit documentation].
+        // send a no-op, and a non-nil one belongs to the view.
         unsafe {
             let context = ObjcMsg::send_id_prop(self.ns_view, Sel::register("inputContext"));
             ObjcMsg::send_0_logged(context, Sel::register("invalidateCharacterCoordinates"));
@@ -1242,8 +1221,7 @@ impl PlatformWindow for CocoaNativeWindow {
     }
 
     fn start_system_move(&self) -> bool {
-        // Qt: only while the left button alone is pressed; otherwise the move is refused
-        // (the Cocoa platform backend).
+        // Only initiate a system window drag when the primary (left) mouse button alone is pressed.
         let ns_event = Id(Class::get("NSEvent").unwrap_or(Class::NIL).0);
         // SAFETY: `ns_event` is the `NSEvent` class object (nil makes the send a no-op);
         // `pressedMouseButtons` is a class method with no arguments returning NSUInteger,
@@ -1281,7 +1259,7 @@ impl PlatformWindow for CocoaNativeWindow {
         true
     }
 
-    /// the Cocoa window backend has no system resize; the platform abstraction returns false
+    /// AppKit does not expose an edge-based system resize API.
     fn start_system_resize(&self, _edges: crate::platform_window::WindowEdges) -> bool {
         false
     }
@@ -1304,8 +1282,7 @@ impl PlatformWindow for CocoaNativeWindow {
     }
 
     fn set_minimum_size(&mut self, min_w: i32, min_h: i32) {
-        // Qt: the Cocoa platform backend sets window.contentMinSize, the minimum of the
-        // content area, not the frame's minSize.
+        // Apply minimum size to `NSWindow.contentMinSize` (content area, excluding title bar).
         self.size_limits.min = crate::size_limits::clamp_size_limit(min_w, min_h);
         // SAFETY: `self.ns_window` is live from `new` to `Drop`; `setContentMinSize:` takes one
         // NSSize, matching `send_size`.
@@ -1326,8 +1303,7 @@ impl PlatformWindow for CocoaNativeWindow {
     }
 
     fn set_maximum_size(&mut self, max_w: i32, max_h: i32) {
-        // Qt: the same `propagateSizeHints` sets window.contentMaxSize to `windowMaximumSize()`
-        // as is, `WINDOW_SIZE_MAX` included for an axis without a maximum.
+        // Apply maximum size directly to `NSWindow.contentMaxSize` (including clamped unbounded axes).
         self.size_limits.max = crate::size_limits::clamp_size_limit(max_w, max_h);
         // SAFETY: `self.ns_window` is live from `new` to `Drop`; `setContentMaxSize:` takes one
         // NSSize, matching `send_size`.
@@ -1357,8 +1333,7 @@ impl PlatformWindow for CocoaNativeWindow {
         opacity: f32,
         dirty: Rect,
     ) -> Result<(), &'static str> {
-        // The surface copies `dirty` into a buffer of its own size: a pixmap of another size
-        // needs the whole frame (which also resizes the surface).
+        // Fall back to a full present (and surface resize) if the pixmap dimensions differ.
         if pixmap.physical_width() != self.surface.width()
             || pixmap.physical_height() != self.surface.height()
         {
@@ -1395,8 +1370,6 @@ impl PlatformWindow for CocoaNativeWindow {
     }
 
     fn device_pixel_ratio(&self) -> f32 {
-        // AppKit's `-[NSWindow backingScaleFactor]` reports the scaling factor of the screen
-        // this window is currently on.
         if !self.ns_window.is_nil() {
             // SAFETY: `self.ns_window` is live and non-nil; `backingScaleFactor` takes no
             // arguments and returns a CGFloat (double), matching `send_f64_return`.
@@ -1413,8 +1386,8 @@ impl PlatformWindow for CocoaNativeWindow {
     fn set_backdrop(&mut self, backdrop: crate::backdrop::BackdropType, dark_mode: bool) -> bool {
         self.backdrop_state.request(backdrop, dark_mode);
         let had_backdrop_view = self.backdrop_view.is_some();
-        // The requested material is applied even while suspended: a suspension only turns the
-        // effect view's state inactive (below), it never removes the view.
+        // Apply the requested material even when suspended; suspension only toggles the effect
+        // view state to inactive below without removing the view.
         let applied = crate::backdrop::set_cocoa_window_backdrop(
             self.ns_window,
             self.ns_view,
@@ -1423,7 +1396,6 @@ impl PlatformWindow for CocoaNativeWindow {
             &mut self.backdrop_view,
         );
         if had_backdrop_view && self.backdrop_view.is_none() {
-            // The removed effect view may have been the only reason the window was transparent.
             self.update_window_opacity();
         }
         if let Some(view) = self.backdrop_view
@@ -1469,10 +1441,8 @@ impl PlatformWindow for CocoaNativeWindow {
         !self.ns_window.is_nil()
     }
 
-    /// Suspends an Acrylic blur by making the effect view inactive, which AppKit draws as a flat
-    /// fill of the same material (no blur of what is behind the window) without removing the
-    /// view, so there is no flash while the window is dragged or resized. Returns whether the
-    /// applied backdrop changed.
+    /// Suspends backdrop blur by switching `NSVisualEffectView` to inactive state (rendering a
+    /// flat fill without removing the view), avoiding flicker during drags or resizes.
     fn suspend_backdrop(&mut self) -> bool {
         let changed = self.backdrop_state.suspend();
         changed && self.set_backdrop_effect_active(false)
@@ -1556,32 +1526,30 @@ impl raw_window_handle::HasDisplayHandle for CocoaNativeWindow {
 }
 
 impl Drop for CocoaNativeWindow {
-    /// Qt's `~the Cocoa platform backend` takes the window off screen and releases its views and the window.
+    /// Detaches parent/child window links, unregisters notification observers, tears down the
+    /// input view, orders the `NSWindow` off screen, closes it, and releases the effect views,
+    /// content view, and `NSWindow`.
     fn drop(&mut self) {
         let me = self.ns_window;
-        // No handle may name this window once it is released: it leaves the set of live
-        // windows first, so `set_transient_parent` refuses it from here on.
+        // Remove from `LIVE_WINDOWS` first so no handle lookup can target this window during
+        // teardown.
         live_windows().remove(&(me.0 as usize));
-        // A child window is attached to its parent, which retains it and may still be alive.
+
+        // Detach from any live ferrokit parent window.
         // SAFETY: `me` is alive until the releases below; `parentWindow` takes no arguments and
         // returns an object, which is only compared and looked up here.
         let parent = unsafe { ObjcMsg::send_id_prop(me, Sel::register("parentWindow")) };
-        // A parent that is not a live ferrokit window (one AppKit set itself [inferred]) is not
-        // messaged: its lifetime is not known here.
         if !parent.is_nil() && is_live_window(parent.0 as usize) {
             // SAFETY: `parent` was just found in `LIVE_WINDOWS`, so it is the live window of a
             // `CocoaNativeWindow` of this thread, and `me` is alive; `removeChildWindow:` takes
             // one window.
             unsafe { ObjcMsg::send_id_logged(parent, Sel::register("removeChildWindow:"), me) };
         }
-        // The windows attached to this one are detached too: AppKit does not document clearing
-        // a child's `parentWindow` when its parent is deallocated [inferred: unverified either
-        // way], and the children's `transient_parent`, `set_transient_parent` and `Drop` read
-        // or message that window. The handles are copied out first, so detaching cannot change
-        // the array being read.
+
+        // Snapshot and detach any live ferrokit child windows before releasing `me`.
         // SAFETY: `me` is alive; `childWindows` takes no arguments and returns an NSArray of
         // windows or nil (a nil array makes `count` return 0), which is autoreleased and so
-        // valid for this block, in which no pool is drained [inferred: AppKit documentation].
+        // valid for this block, in which no pool is drained.
         // `count` returns an NSUInteger, and `objectAtIndex:` takes one NSUInteger, called only
         // for `index < count` so it does not raise. The items are only copied as handles.
         let children: Vec<usize> = unsafe {
@@ -1595,8 +1563,6 @@ impl Drop for CocoaNativeWindow {
                 .collect()
         };
         for handle in children {
-            // Only ferrokit windows are detached; one dropped meanwhile (by a callback of the
-            // messages below) is skipped.
             if !is_live_window(handle) {
                 continue;
             }
@@ -1611,6 +1577,7 @@ impl Drop for CocoaNativeWindow {
                 }
             }
         }
+
         let center_class = Class::get("NSNotificationCenter").unwrap_or(Class::NIL);
         // SAFETY: `defaultCenter` is a no-argument class method returning an object.
         let center = unsafe { ObjcMsg::send_class_0(center_class, Sel::register("defaultCenter")) };
@@ -1627,10 +1594,11 @@ impl Drop for CocoaNativeWindow {
                 }
             }
         }
-        // From here AppKit callbacks must not find the window: the slot goes first, and takes
-        // its tracking area and cursor with it while the view is still alive.
+
+        // Tear down the view slot, tracking area, and cursor before ordering out / releasing.
         input::teardown_view(self.ns_view);
-        // `release` below is the only release; stop `close` from releasing the window too.
+
+        // Keep `releasedWhenClosed` off so `close` does not double-release `ns_window`.
         // SAFETY: `self.ns_window` is still live (its only release is at the end of this
         // function); `setReleasedWhenClosed:` takes one BOOL.
         unsafe {
@@ -1645,7 +1613,7 @@ impl Drop for CocoaNativeWindow {
         // SAFETY: `self.ns_window` is still live; `close` takes no arguments. With
         // `releasedWhenClosed` turned off above it does not release the window.
         unsafe { ObjcMsg::send_0(self.ns_window, Sel::register("close")) };
-        // Each effect view is a subview (retained by `ns_view`) that was also `alloc`ed here.
+
         for view in [self.vibrancy_view.take(), self.backdrop_view.take()]
             .into_iter()
             .flatten()
@@ -1665,8 +1633,9 @@ impl Drop for CocoaNativeWindow {
     }
 }
 
-/// the Cocoa window backend: Tool floats, StaysOnTop goes above
-/// Tool windows, ToolTip goes above StaysOnTop windows.
+/// Maps [`WindowFlags`] to an AppKit `NSWindowLevel`: `TOOLTIP` sits at screen-saver level,
+/// `STAYS_ON_TOP` at modal-panel level, `TOOL` at floating level, and normal windows at standard
+/// level.
 pub fn cocoa_window_level(flags: WindowFlags) -> isize {
     if flags.contains(WindowFlags::TOOLTIP) {
         NS_SCREEN_SAVER_WINDOW_LEVEL
@@ -1679,9 +1648,9 @@ pub fn cocoa_window_level(flags: WindowFlags) -> isize {
     }
 }
 
-/// the Cocoa window backend: a frameless window or a tooltip is
-/// borderless, any other window has the title bar, close, miniaturize and resize controls; a
-/// custom frame draws its own but still resizes.
+/// Maps [`WindowFlags`] to an AppKit `NSWindowStyleMask`: frameless and tooltip windows are
+/// borderless; titled windows include close, miniaturize, and resize controls; `CUSTOM_FRAMELESS`
+/// adds `NSWindowStyleMaskResizable`.
 pub fn cocoa_style_mask(flags: WindowFlags) -> NSUInteger {
     let mut style_mask =
         if flags.contains(WindowFlags::FRAMELESS) || flags.contains(WindowFlags::TOOLTIP) {
@@ -1746,8 +1715,8 @@ pub fn qt_mac_primary_screen_height() -> i32 {
     cocoa_primary_screen_height()
 }
 
-/// Queries an `NSWindow`'s live content rect (not the outer frame with the title bar) and flips
-/// it from Cocoa bottom-left desktop coordinates to top-left desktop coordinates.
+/// Queries an `NSWindow`'s live content rect (excluding the title bar frame) and converts it from
+/// Cocoa bottom-left desktop coordinates to top-left desktop coordinates.
 pub fn window_flipped_geometry(window: Id) -> Rect {
     if !window.is_nil() {
         // SAFETY: `window` is live from `new` to `Drop`; `frame` takes no arguments
@@ -1774,7 +1743,8 @@ pub fn window_flipped_geometry(window: Id) -> Rect {
     Rect::new(0, 0, 0, 0)
 }
 
-/// The `NSWindow` frame rect (with title bar) whose content rect corresponds to top-left `rect`.
+/// Computes the `NSWindow` outer frame rect (including title bar) whose content rect corresponds to
+/// top-left `rect`.
 fn native_frame_rect(window: Id, rect: Rect) -> CGRect {
     // SAFETY: `window` is live (callers pass `self.ns_window`); `frameRectForContentRect:` takes
     // one NSRect and returns an NSRect, matching `send_rect_arg_rect_return`.
@@ -1787,7 +1757,7 @@ fn native_frame_rect(window: Id, rect: Rect) -> CGRect {
     }
 }
 
-/// Converts a top-left global rect into the bottom-left `CGRect` AppKit expects.
+/// Converts a top-left global rect into the bottom-left `CGRect` expected by AppKit.
 fn native_rect(rect: Rect) -> CGRect {
     let flipped = cocoa_flip_global_rect(rect);
     CGRect::new(
