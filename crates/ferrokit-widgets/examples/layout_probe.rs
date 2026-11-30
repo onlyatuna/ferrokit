@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Differential probe for the layout port: reads one layout per line from stdin, lays it out and
 //! prints the rectangle of every widget item, to be compared with PySide6 by
 //! a script. The line grammar and the layout

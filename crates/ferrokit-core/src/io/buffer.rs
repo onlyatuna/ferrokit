@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QBuffer in-memory I/O device (`QBuffer` equivalent).
 //!
 //! Provides an `IODevice` interface for operating directly on an in-memory byte buffer.

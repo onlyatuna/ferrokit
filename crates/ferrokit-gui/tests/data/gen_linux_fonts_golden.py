@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates the golden of tests/test_linux_fonts.rs: which font files real Qt picks on Linux for a family
 name and weight/slant (QFontDatabase + fontconfig: `QFontconfigDatabase::populateFontDatabase`,
 `QFontDatabasePrivate::match` / `bestStyle`, and for a family that is missing `fallbacksForFamily`),

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Multi-resolution, multi-state icon system matching Qt 6 `QIcon`.
 
 use crate::geometry::primitives::Size;

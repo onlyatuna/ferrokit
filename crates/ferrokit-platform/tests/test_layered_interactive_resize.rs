@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Win32 layered surface (`UpdateLayeredWindowIndirect`), the production backend whenever
 //! DirectComposition is unavailable: persistent DIB capacity during the native sizing loop.
 //!

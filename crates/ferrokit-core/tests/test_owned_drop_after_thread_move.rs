@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `move_to_thread_by_id` moves the registration of an object to another thread, but its
 //! `OwnedObject` is `!Send` and stays on the thread it was made on. Dropping that owner then runs
 //! on a thread that is not the registration thread, while callbacks of the object run on the

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `ActionTarget` registrations are cleaned up whichever thread drops the target.
 //!
 //! Runs against the mock Objective-C runtime (`ActionTarget::perform` is what the native

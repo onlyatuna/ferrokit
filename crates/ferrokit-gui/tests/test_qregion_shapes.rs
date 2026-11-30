@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Oracle tests for the curved/polygonal `QRegion` constructors against PySide6 6.11.2.
 //!
 //! The expected rectangles below were measured from real Qt 6.11.2 (`QT_QPA_PLATFORM=offscreen`,

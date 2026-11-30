@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QProgressBar::sizeHint`/`minimumSizeHint`, passed through
 //! `QStyleSheetStyle::sizeFromContents(CT_ProgressBar)`.
 //! Expected numbers are PySide6 measurements (cases P4-P15) taken

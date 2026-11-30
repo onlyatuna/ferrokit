@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What the owner of a variable registered with `register_qobject_ptr` may do between callbacks.
 //!
 //! The registry keeps the pointer it was given. Under Stacked Borrows a read through the variable

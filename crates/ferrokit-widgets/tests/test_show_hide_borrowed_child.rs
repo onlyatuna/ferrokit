@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A child's handler hides or shows its own parent (`QWidget::hide()` from a button slot). The
 //! child is mutably borrowed by its event delivery; the Show/Hide walk over the children must skip
 //! it instead of panicking.

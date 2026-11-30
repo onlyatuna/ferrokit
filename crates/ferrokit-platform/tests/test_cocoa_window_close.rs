@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A user close (the title bar's close button) must not free the NSWindow that
 //! `CocoaNativeWindow` still owns: `Drop` would then message freed memory. Runs against the mock
 //! runtime; AppKit's `releasedWhenClosed` defaults to YES there as on macOS.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A signal bound to an owner (`Signal::with_owner`) checks its owner's liveness token before it
 //! calls each slot. The first two sections below pin what follows from that, one for each way an
 //! owner stops being alive; the third is the same check seen from other threads.

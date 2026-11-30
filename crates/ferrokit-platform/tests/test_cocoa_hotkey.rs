@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Delivery of a global hotkey press by `CocoaHotkeyManager`: the OS callback (here the mock
 //! backend's `press`) only queues the press, and the handler runs from the owner thread's event
 //! loop. Registration bookkeeping and the key tables are unit-tested in `src/hotkey.rs`.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `:focus` on `Label` / `ProgressBar`: giving either keyboard focus makes it
 //! match QSS `:focus` rules, as it already did for `Button` and `Frame`. `Label` kept the trait's
 //! no-op `set_has_focus`; `ProgressBar` already stored the flag through `leaf_widget_common!`.

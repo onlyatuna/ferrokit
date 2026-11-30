@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Regression tests for parked-ancestor descendant lifetime and `find_child` borrow checks.
 //!
 //! 1. An object `leaf` runs a callback that dispatches to its parent `mid`; `mid`'s callback drops

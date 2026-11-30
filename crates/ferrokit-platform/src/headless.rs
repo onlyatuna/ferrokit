@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! In-memory headless platform backend for deterministic UI and layout testing without a native
 //! window system.
 

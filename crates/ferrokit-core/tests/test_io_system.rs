@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Integration tests for ferrokit-core I/O subsystem.
 //!
 //! Validates IODevice, Buffer, File, SaveFile, Path, Directory, FileInfo, DirIterator,

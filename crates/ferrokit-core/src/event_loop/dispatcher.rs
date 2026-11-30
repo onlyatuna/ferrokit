@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use crate::event::{NativeEventFilter, NativeEventFilterChain, NativeMessage};
 use crate::timer::{TimerEntry, TimerRegistry};
 use std::sync::atomic::{AtomicBool, Ordering};

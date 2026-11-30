@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The in-memory face cache must not keep a font blob alive after every user of it is gone.
 
 use ferrokit_gui::text::font::{Font, SharedFontData};

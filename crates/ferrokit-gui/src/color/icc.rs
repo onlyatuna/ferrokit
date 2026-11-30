@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! ICC Color Profile representation and parser.
 //!
 //! Parses binary ICC profiles according to the ICC.1:2022 specification:

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The Win32 tray icon: click semantics, re-entrancy, icon ownership.
 #![cfg(windows)]
 

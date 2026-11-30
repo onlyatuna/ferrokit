@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use ferrokit_gui::text::font::Font;
 use ferrokit_gui::text::font_database::resolve_font_engines_global;
 use ferrokit_gui::text::font_metrics::FontMetrics;

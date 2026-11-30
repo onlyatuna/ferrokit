@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The Linux dispatcher blocks in `epoll_wait` on the descriptors of enabled socket notifiers and
 //! wakes for the one that becomes ready. Real descriptors (a pipe) stand in for sockets.
 #![cfg(target_os = "linux")]

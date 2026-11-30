@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Harness probe (not production): a frameless layered ferrokit `Window` titled "SLTEST" with an
 //! opaque magenta rounded-rect fill (a typical root/paint-handler pattern), driven by
 //! an external screen-capture driver. `SLTRACE=1` prints the debug resize trace.

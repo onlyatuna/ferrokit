@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a `QScrollArea` paints: its content widget once per paint, inside the viewport, with the
 //! scroll bars on top.
 //! Qt: `QScrollArea::setWidget` reparents the content to the viewport

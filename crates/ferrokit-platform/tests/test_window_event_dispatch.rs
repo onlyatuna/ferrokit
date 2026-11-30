@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The per-thread window event dispatcher: re-entrancy, panic safety, queue ownership.
 //! Handlers are keyed by HWND value only, so fake handles exercise it without real windows.
 #![cfg(windows)]

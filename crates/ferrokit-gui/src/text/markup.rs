@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Rich text import/export for `TextDocument`.
 //!
 //! - HTML subset import (HTML subset importer): inline styles (`<b>`, `<i>`, `<u>`, `<s>`, `<sup>`,

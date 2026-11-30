@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use ferrokit_gui::geometry::primitives::{Point, Rect};
 use ferrokit_platform::backdrop::BackdropType;
 use ferrokit_platform::drag_drop::{DropAction, DropEvent};

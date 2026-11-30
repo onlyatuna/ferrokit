@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Unparenting an owned child must never destroy it.
 //!
 //! Qt's `setParent_helper` only unlinks the child and sends

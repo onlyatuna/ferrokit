@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native macOS dialogs: `NSOpenPanel`/`NSSavePanel` and `NSAlert`, run modally.
 //!
 //! The dialog logic ([`CocoaDialogs`]) is written against the small [`DialogRuntime`] message

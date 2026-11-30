@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A leaf widget that logs every virtual handler Qt would call on it, so tests can count how
 //! often each one ran. Include with `#[path = "support/probe_widget.rs"] mod probe_widget;`.
 #![allow(dead_code)]

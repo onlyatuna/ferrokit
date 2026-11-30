@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native `Resize` events are never coalesced, but layout activation, paint and present are
 //! deferred to one event-loop render phase that uses the latest geometry. Widget `update()`
 //! and `Resize` share the same `RenderState` gate.

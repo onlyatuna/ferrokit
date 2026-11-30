@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use ferrokit_gui::geometry::primitives::{PointF, RectF};
 use ferrokit_gui::geometry::transform::Transform2D;
 use ferrokit_gui::paint::brush::{Brush, LinearGradient, RadialGradient};

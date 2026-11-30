@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Unified macOS Carbon back end and slot router for global hotkeys.
 //!
 //! Serves both [`GlobalHotkeyManager`](crate::global_hotkey::GlobalHotkeyManager) (`Send + Sync`,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 4x4 Matrix for 3D transformations, projections, and viewports (`QMatrix4x4` equivalent).
 
 use super::super::primitives::PointF;

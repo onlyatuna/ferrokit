@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The font families the DirectWrite font database knows, built the way it builds them
 //! (`DirectWrite system font collection enumeration` and `family population`,
 //! DirectWrite font database, with `style registration` of font database).

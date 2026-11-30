@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Shared probe for the layout port: parses one layout line, lays it out and reports the
 //! rectangle of every widget item. Used by `examples/layout_probe.rs` (stdin to stdout, compared
 //! with PySide6 by an external script) and by the in-process

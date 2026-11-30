@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Debug-only timestamp trace for the interactive-resize pipeline.
 //!
 //! Disabled by default; recording is a single relaxed atomic load when off, and compiled out

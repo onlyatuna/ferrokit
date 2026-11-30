@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A timer that is not a multimedia timer (a `Coarse` timer above 20 ms) is a `SetTimer` timer on
 //! its thread's message window. These tests follow it through the paths that cross threads:
 //!

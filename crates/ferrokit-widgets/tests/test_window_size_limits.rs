@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A top-level `Window`'s size limits: what `set_maximum_size`, `set_fixed_size` and the root
 //! layout's size constraint do to the window's minimum, maximum and geometry
 //! (`QWidget::setMaximumSize`/`setFixedSizeQLayout::activate`

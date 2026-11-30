@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Controls for the Miri runs: each test uses the registry in a way that breaks Rust's aliasing
 //! rules, and Miri must report undefined behavior for it under both Stacked Borrows and Tree
 //! Borrows (a control whose own documentation names one model is reported by that model only). A

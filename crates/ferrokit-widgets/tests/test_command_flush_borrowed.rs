@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `WidgetCommandQueue::flush` is called at the end of every dispatch, also a nested one made from
 //! a widget's own handler. A layout request for a widget that is borrowed there waits for the next
 //! flush instead of panicking.

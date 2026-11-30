@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Signals and slots (`QObject::connect`).
 //!
 //! [`Signal`] is a `Send + Sync + Clone` handle, so [`Signal::connect`] and the other `connect*`

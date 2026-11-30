@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The generic outline backend must lay out and draw text like the `fontdue` rasterizer it replaced:
 //! identical glyph mapping and metrics (so layout cannot move), and coverage within rounding.
 use ferrokit_gui::text::font::SharedFontData;

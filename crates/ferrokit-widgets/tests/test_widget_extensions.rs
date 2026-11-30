@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use ferrokit_gui::geometry::primitives::Rect;
 use ferrokit_platform::{Menu, WindowFlags};
 use ferrokit_widgets::{BoxLayout, EmptyWidget, Layout, StackedWidget, Widget, WidgetRef, Window};

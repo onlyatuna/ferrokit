@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Runtime and compile-time tests for `RecursiveMutex` and `RecursiveMutexGuard`.
 //!
 //! Covered here: re-entrant lock behaviour on the owner thread, and that a timed lock attempt

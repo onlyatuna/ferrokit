@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Multi-line text flow, UAX #14 line breaking, UAX #9 bidirectional ordering, and layout engine.
 //!
 //! Coordinates OpenType shaping, word wrapping, IME pre-edit composition display,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QWindow::devicePixelRatio` is a per-window value taken from the screen the window is on
 //!, not the primary screen's. These tests run against a fake platform
 //! whose primary screen is 1.0 and whose windows sit on a 2.0 screen, so a window that still

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Property` clones share one dependency node: dropping one clone must not detach the others, and
 //! a recompute must not overwrite an invalidation that arrived while the binding ran.
 

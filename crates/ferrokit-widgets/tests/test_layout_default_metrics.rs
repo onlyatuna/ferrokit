@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Qt default layout margins and spacing.
 //! `QLayoutPrivate::getMargin`: explicit
 //! margin if set; else 0 for a nested layout; else the owner style's `PM_Layout*Margin`.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QStackedLayout::sizeHint` and `minimumSize` cover every page, not only the
 //! current one: the hint is the component-wise maximum of the pages'
 //! hints, an `Ignored` axis counting as 0; the minimum is the maximum of `qSmartMinSize`.

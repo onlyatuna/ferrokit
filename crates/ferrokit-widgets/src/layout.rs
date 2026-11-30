@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Box and grid layout containers, spacer items, and layout trait.
 
 use crate::layout_engine::{

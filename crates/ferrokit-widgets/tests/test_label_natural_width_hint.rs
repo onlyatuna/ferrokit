@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A `Label`'s size hint is the `QTextLine::naturalTextWidth` of its text: the advances plus the
 //! negative right bearing of the last glyph, the ink that hangs over it (`QTextLine::layout_helper`).
 //! "if" in Arial 16 px has an advance of 7.98 px and a natural width of 8.53 px, so Qt's `QLabel`

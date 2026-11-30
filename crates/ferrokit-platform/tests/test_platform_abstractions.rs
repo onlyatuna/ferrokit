@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tests ferrokit-platform core abstractions and Win32 implementation (PlatformWindow, PlatformTrayIcon, PlatformScreen, PlatformCursor, PlatformHotkeyManager, PlatformTheme)
 
 use ferrokit_gui::geometry::primitives::Rect;

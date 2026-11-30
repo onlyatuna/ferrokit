@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `PlatformWindow` methods of `CocoaNativeWindow` that talk to AppKit beyond a frame and a
 //! title: window flags, mouse grab, mask, transient parent, partial presents, target position
 //! and backdrop suspension. Run against the mock runtime, whose call log

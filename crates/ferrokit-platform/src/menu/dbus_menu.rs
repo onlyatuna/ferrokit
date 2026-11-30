@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use super::{PlatformMenu, PlatformMenuItem};
 use ferrokit_core::signal::Signal;
 use ferrokit_gui::geometry::primitives::Point;

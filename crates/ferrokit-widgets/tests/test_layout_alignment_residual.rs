@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Residual alignment items (1)-(5) against PySide6 6.11.2 offscreen
 //! (one probe line per case; quoted beside
 //! each test). Containers are 200x100 with zero margins and spacing; leaves are Fixed 40x20.

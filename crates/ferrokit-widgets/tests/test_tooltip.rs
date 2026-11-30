@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tool tips (`QToolTip` and the application-level wake-up protocol).
 //!
 //! Qt starts a 700 ms wake-up timer when the cursor moves with no button down; when it fires and

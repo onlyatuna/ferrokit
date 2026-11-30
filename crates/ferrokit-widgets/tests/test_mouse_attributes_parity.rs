@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Parity tests for `WA_TransparentForMouseEvents` and `WA_NoMousePropagation`.
 
 use std::cell::RefCell;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Unicode Bidirectional Algorithm (UAX #9) helpers for paragraph base direction,
 //! per-grapheme embedding levels, level runs, and visual reordering.
 

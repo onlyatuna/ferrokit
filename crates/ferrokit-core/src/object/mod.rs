@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Objects, the registry that reaches them by id, and the ways to register an object.
 //!
 //! # Registering an object

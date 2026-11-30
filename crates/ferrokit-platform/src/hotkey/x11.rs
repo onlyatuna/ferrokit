@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Linux X11 global hotkeys via dynamically loaded `libX11.so.6` (`XGrabKey` / `XUngrabKey`).
 //!
 //! Mirrors QHotkey's `QHotkeyPrivateX11` design and ferrokit's [`GlobalHotkeyManager`](crate::GlobalHotkeyManager)

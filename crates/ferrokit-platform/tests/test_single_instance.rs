@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use ferrokit_platform::{SingleInstance, SingleInstanceCommand, SingleInstanceResult};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The owner of a registered object reaches it only through `OwnedObject::with` and `with_mut`,
 //! which take the object's callback-borrow flag. A running callback and an access of the owner
 //! therefore never hold references to the object at once. Run under Miri (Stacked Borrows and Tree

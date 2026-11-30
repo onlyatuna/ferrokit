@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A task posted to `WidgetCommandQueue` while no widget event is dispatched (a system setting
 //! change, a timer slot) is run by the event loop, as a queued `invokeMethod` is
 //! (`QCoreApplication::postEvent` wakes the dispatcher).

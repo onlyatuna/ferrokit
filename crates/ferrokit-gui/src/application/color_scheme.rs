@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The colour scheme of `QStyleHints`: `colorScheme`, `setColorScheme` and `colorSchemeChanged`.
 //!
 //! Qt (6.11, reference behavior tag `v6.11.2`) keeps the effective scheme in `internal implementation`.

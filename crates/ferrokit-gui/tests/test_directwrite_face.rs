@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The DirectWrite backend rasterizes with the OS, but its bitmaps must sit where the outline backend's
 //! do (same pen origin and y convention) and carry the same amount of ink; only edge treatment
 //! (hinting, ClearType filtering) may differ. Whole strings against real Qt are pinned by

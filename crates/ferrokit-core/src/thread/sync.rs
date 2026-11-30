@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Qt-compatible public synchronization primitives (`Mutex`, `RecursiveMutex`, `ReadWriteLock`,
 //! `WaitCondition`, `Semaphore`); internal state gates use `crate::poison` helpers.
 use std::cell::UnsafeCell;

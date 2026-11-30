@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Posting to an event queue that holds many events that cannot be merged must not look at them,
 //! and the events that can be merged must still be found, whatever has been queued, delivered or
 //! purged before.

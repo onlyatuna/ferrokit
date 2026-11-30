@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A top-level window's logical rect goes to native coordinates through the screen it lands on:
 //! `QWindowPrivate::create` and `QWindow::setGeometry` pick that screen with `screenForGeometry`
 //! (the screen under the rect's centre, else the last one it intersects, else the current one;

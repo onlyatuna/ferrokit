@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Pointer position on macOS: the Cocoa platform backend / `setPos` over Quartz Event Services.
 //!
 //! Quartz global display coordinates already have their origin at the top-left of the primary

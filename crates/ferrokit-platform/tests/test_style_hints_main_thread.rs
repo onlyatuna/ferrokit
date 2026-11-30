@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `colorSchemeChanged` is emitted on the main thread, whichever thread noticed the change.
 //!
 //! On Windows the change arrives in the window procedure of the window that got

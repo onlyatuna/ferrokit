@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A native DPI change (`WM_DPICHANGED`) reaches the widget tree once and does not re-enter the
 //! root widget's `RefCell` (a `BorrowMutError` inside a window procedure aborts the process).
 //! Qt: `QWindowSystemInterface::handleScreenLogicalDotsPerInchChange` -> `QEvent::DpiChange`.

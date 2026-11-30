@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A change to a widget's style sheet, font, text metrics, size policy or style
 //! properties must reach the repaint and layout machinery without any manual `update_layout()`
 //! or `render_and_present()`.

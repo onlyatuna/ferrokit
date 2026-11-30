@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Comprehensive modern Rust threading and concurrency subsystem for `ferrokit-core`.
 //!
 //! Replaces legacy C++ Qt threading primitives (`QThread`, `QThreadPool`, `QRunnable`,

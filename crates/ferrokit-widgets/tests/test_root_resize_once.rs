@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A resize of the window reaches the root widget's `resizeEvent` once (`QWidget::setGeometry`
 //! sends one `QResizeEvent`), whether it comes from the window system or from `set_geometry`.
 

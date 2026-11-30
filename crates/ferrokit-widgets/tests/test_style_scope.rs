@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Where a style sheet applies, and who is told when it changes.
 //!
 //! Qt: a widget's sheet applies to that widget

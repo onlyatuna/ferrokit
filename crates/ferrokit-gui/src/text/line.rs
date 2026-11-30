@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Single rendered line inside a text layout (`QTextLine` equivalent).
 //!
 //! Provides geometric bounds, baseline metrics, and bidirectional cursor-to-coordinate mapping.

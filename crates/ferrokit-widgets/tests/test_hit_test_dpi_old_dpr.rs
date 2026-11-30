@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Parity test for `EventTreeDispatcher` DPI propagation.
 //! Successive DpiChanged events dispatched through `EventTreeDispatcher` must pass the actual
 //! previous DPR as `old_dpr`, rather than hardcoded 1.0.

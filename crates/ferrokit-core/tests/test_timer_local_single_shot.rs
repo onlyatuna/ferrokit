@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Timer::single_shot_local`: a single-shot functor that is not `Send`.
 //!
 //! The closure stays in the calling thread's table; the timer or the posted event carries only a

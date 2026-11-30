@@ -1,12 +1,8 @@
 ferrokit
 Copyright (C) 2026 The ferrokit contributors
 
-ferrokit is licensed under the GNU Lesser General Public License, version 3 only
-(SPDX: LGPL-3.0-only), except `ferrokit-derive` and `ferrokit-model` which are dual-licensed under
-`MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`). The LGPL-3.0-only text is in LICENSE. The
-LGPL is a set of additional permissions on top of the GNU General Public License, version 3, whose
-text is in LICENSES/GPL-3.0-only.txt. LICENSES/GPL-3.0-only.txt is included solely as the base
-license text referenced by LGPL-3.0-only (per REUSE); ferrokit itself is not GPL-3.0-only.
+ferrokit is dual-licensed under the MIT License or the Apache License, Version 2.0
+(SPDX: MIT OR Apache-2.0). See LICENSE-MIT and LICENSE-APACHE for the full license texts.
 
 
 Compatibility

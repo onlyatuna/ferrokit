@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QTimer::start()` on an already-running timer restarts it (Qt: `QTimer::start` stops the
 //! running timer, then starts a new one). A restarted timer must still deliver `timeout`.
 //!

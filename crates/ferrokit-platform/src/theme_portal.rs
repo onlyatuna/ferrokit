@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `org.freedesktop.appearance` `color-scheme` setting of the XDG desktop portal, the source
 //! of the colour scheme on Linux (GNOME, KDE, and every desktop with a portal backend).
 //!

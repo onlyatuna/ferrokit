@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A window's dark frame attribute follows the colour scheme (at creation under a dark scheme,
 //! and for every window when the effective scheme changes).
 //!

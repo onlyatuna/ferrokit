@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A timer interval near `u64::MAX` is accepted through the safe API: its deadline saturates, the
 //! timer never fires, and destroying objects afterwards still completes.
 //!

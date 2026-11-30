@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `GlobalHotkeyManager` (a hotkey without a window, typed registration errors, release and
 //! shutdown) and the typed errors of `Win32HotkeyManager`. No key is pressed: only unusual
 //! combinations are registered, and every one is released again.

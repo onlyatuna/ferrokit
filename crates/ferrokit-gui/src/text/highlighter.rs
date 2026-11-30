@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Syntax highlighting framework (`QSyntaxHighlighter` equivalent).
 //!
 //! Provides rule-based syntax coloring, token matching, multi-line comment / string

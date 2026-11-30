@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QCoreApplication::exit` called from a worker thread must end the application thread's `exec`
 //! with the requested return code. Qt exits every loop in the application thread's `QThreadData`
 //!. The worker is spawned from a timer inside `exec`, so the loop

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A popup menu's loop is a nested event loop: `QMenu::exec` runs a `QEventLoop`
 //!, so events posted while the menu is open — an application's hotkey and theme
 //! `run_on_main_thread` calls, repaint requests — are delivered before `exec` returns. An

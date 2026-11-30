@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use ferrokit_core::object::QObject;
 use ferrokit_gui::tiny_skia::Color;
 use ferrokit_widgets::Widget;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Rich text clipboard payload (`QTextDocumentFragment` equivalent).
 //!
 //! Stores a sequence of formatted blocks and fragments detached from a document,

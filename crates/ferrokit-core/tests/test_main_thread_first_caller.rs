@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The thread that constructs the application is the main thread; a pool worker is not, even
 //! though the worker runs after the application exists.
 

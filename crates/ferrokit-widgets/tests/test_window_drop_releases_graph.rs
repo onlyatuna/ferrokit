@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A `Window` owns its platform window, root widget and the widgets below it; dropping the last
 //! owner destroys all of them.
 //!

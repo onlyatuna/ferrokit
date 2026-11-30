@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A parent's `children()` follows every change to its children, including the ones made while a
 //! callback of that parent is running.
 //!

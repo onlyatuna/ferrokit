@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Width and range rules of the text stream and of typed variant extraction.
 //!
 //! Qt references: `QTextStreamPrivate::putStringImpl` pads by the length of the text rather than

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! DirectComposition surface policy for interactive resize: a persistent swap chain with a
 //! clip visual follows the window; `ResizeBuffers` only when capacity is exceeded.
 #![cfg(windows)]

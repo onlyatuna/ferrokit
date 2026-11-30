@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The platform sends raw Win32 virtual keys. A menu must not read F1 (VK 0x70) as the letter
 //! 'P' or numpad 1 (VK 0x61) as 'A' when it looks for a mnemonic.
 

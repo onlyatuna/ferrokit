@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! AppKit messages `window_cocoa` needs beyond the original [`ObjcMsg`] set, the mock runtime's
 //! property store and call log that make them testable on any OS, and the Objective-C classes
 //! whose methods call back into Rust (the platform NSView's input methods, `FerrokitNSWindow`).

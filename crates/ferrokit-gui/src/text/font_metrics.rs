@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use crate::geometry::primitives::RectF;
 use crate::text::font::{Font, FontStyle, FontTag, FontWeight, HintingPreference, StyleHint};
 use crate::text::glyph_face::LineMetrics;

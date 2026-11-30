@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 2D affine transformation (`QTransform` equivalent).
 //!
 //! Represents a 3x3 matrix for 2D transformations: translation, scale, rotation, and shear.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Regression reproductions for queued delivery.
 //!
 //! 1. Queued connections without a receiver (`connect_queued`, receiver `ObjectId(0)`) must keep

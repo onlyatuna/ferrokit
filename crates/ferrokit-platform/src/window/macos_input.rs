@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native input and event delivery for [`CocoaNativeWindow`](crate::window::macos::CocoaNativeWindow).
 //!
 //! AppKit dispatches `NSEvent` and delegate callbacks to the window's content `NSView`

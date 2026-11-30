@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Widget events are delivered through the object filters (`QObject::eventFilter`) before
 //! the receiver's `event()`, as `QCoreApplicationPrivate::sendThroughObjectEventFilters` does.
 //! Covered here: `FontChange` (Button::set_font), `StyleChange` (a parent's `setStyleSheet` reaching

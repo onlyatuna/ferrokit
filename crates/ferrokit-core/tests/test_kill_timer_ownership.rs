@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QObject::killTimer` kills only a timer the object started (Qt `QObject::killTimer`,
 //!: "Timers cannot be stopped from another thread" and an id that is not the
 //! object's is refused with a warning).

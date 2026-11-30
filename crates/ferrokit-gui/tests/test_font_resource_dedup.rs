@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 #[cfg(target_os = "windows")]
 use ferrokit_gui::text::font::Font;
 use ferrokit_gui::text::font::SharedFontData;

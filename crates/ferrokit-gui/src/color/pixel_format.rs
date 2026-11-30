@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Modern Pixel Format abstraction (`QPixelFormat` equivalent).
 //!
 //! Compact 64-bit integer representation encoding color model, channel bit depths,

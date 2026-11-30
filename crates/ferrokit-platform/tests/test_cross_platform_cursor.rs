@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Cross-platform cursor API, macOS `CocoaCursor` 22-shape & override support, and Cocoa window
 //! polish (`set_click_through` flags, `calc_frameless_edge` live window bounds).
 

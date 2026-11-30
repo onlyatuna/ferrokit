@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Cost and latency of the pipe reader threads of `Process`.
 //!
 //! Run in release mode: `cargo run --release -p ferrokit-core --example process_reader_cost`.

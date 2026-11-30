@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Process commit charge added by loading each application font (raw file bytes + the parsed glyph face).
 use ferrokit_gui::text::font_database::with_global_font_database;
 

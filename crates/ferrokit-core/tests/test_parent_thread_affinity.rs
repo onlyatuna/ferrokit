@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An object tree lives in one thread: a parent and its children share a thread affinity.
 //!
 //! Qt refuses a parent that belongs to another thread. It has already removed the child from its

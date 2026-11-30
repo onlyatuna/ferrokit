@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QSettings configuration persistence (`QSettings` equivalent).
 //!
 //! Provides cross-platform key-value configuration storage in standard INI format,

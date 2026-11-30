@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QWidget::showEvent` / `hideEvent` as a widget can react to them: `Widget::show_event` /
 //! `hide_event`, which a widget's `event` calls for `Show` / `Hide`, and the handlers of
 //! `EmptyWidget`. Hiding sends the widget a non-spontaneous `Hide`; the children of a hidden

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Solid-colour SourceOver fill compositing checks (premultiplied RGBA fixed-point rounding).
 
 use ferrokit_gui::geometry::primitives::RectF;

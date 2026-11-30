@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Cross-platform I/O subsystem and abstractions (`Qt corelib/io` equivalent).
 //!
 //! Provides file and stream devices, in-memory buffers, directory management,

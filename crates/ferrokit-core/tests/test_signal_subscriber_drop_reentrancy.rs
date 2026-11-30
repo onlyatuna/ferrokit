@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A subscriber's captured state may use the signal when it is dropped. Removing a subscriber must
 //! not drop it while the signal's lock is held, or that use would wait for a lock its own thread
 //! holds.

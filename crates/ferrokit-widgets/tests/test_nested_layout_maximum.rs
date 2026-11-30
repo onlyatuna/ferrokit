@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Nested layouts. Qt adds a layout as a child layout (`QBoxLayout::addLayout`), so its
 //! `maximumSize` caps the outer item.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A `WM_QUIT` seen by a nested loop is `QCoreApplication::quit` in Qt
 //! (`QEventDispatcherWin32::processEvents`): it ends every loop of the thread. The message is
 //! consumed by the inner loop, so an outer loop that is not ended with it would run forever.

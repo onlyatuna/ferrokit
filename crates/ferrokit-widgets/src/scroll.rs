@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use crate::focus::FocusPolicy;
 use crate::layout::Layout;
 use crate::size_policy::{Policy, QSizePolicy};

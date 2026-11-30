@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! ferrokit-platform: Platform abstraction and window integration.
 
 /// Real user id of this process (the `/run/user/<uid>` runtime directory, D-Bus `AUTH EXTERNAL`).

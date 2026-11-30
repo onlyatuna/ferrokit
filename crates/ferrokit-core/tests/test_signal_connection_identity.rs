@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Connection identity across signals.
 //!
 //! Qt keeps connections on the sender and disconnects every one that has a destroyed object as

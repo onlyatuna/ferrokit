@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // On Windows `HWND` is a pointer; elsewhere it is already an `isize`.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast))]
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `WidgetBase::update()` reaches its window's deferred render without the window being
 //! registered as a QObject receiver and without any explicit `render_and_present()`.
 #![cfg(windows)]

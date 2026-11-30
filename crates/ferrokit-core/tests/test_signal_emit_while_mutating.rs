@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Connection changes made while a signal is being emitted.
 //!
 //! Qt's `doActivate` walks the sender's connection list and re-checks each

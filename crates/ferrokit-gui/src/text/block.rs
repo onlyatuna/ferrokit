@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Paragraph block within a rich text document (`QTextBlock` equivalent).
 //!
 //! A document is an ordered sequence of `TextBlock`s. Each block owns a sequence of

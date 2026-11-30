@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Desktop services aligned with `QDesktopServices` and the platform abstraction (reference behavior)
 use std::path::Path;
 use std::sync::RwLock;

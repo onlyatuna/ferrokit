@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Timer::single_shot(ms > 0)` armed on a thread that has no event loop yet.
 //!
 //! Qt registers a single-shot timer on the thread's existing dispatcher

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates the golden of tests/test_directwrite_gaps.rs: what real Qt on Windows lays out, draws
 and reports for the cases the DirectWrite backend decides by the font's own tables, at device pixel
 ratios 1 and 1.25.

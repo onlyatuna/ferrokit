@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! High-DPI scaling helpers, matching Qt's `QHighDpi`.
 
 use ferrokit_gui::geometry::primitives::{Point, Rect, Size};

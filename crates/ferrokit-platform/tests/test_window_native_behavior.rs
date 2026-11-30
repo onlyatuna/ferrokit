@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native window behaviour that needs a real HWND: frame metrics and the event queue pump.
 #![cfg(windows)]
 

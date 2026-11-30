@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `FontMetrics` of an in-memory font against Qt 6.11.2 (PySide6, Windows; the numbers are
 //! hardcoded from `QFontMetrics`, `QFontMetricsF`, `QLabel` runs of `tests/data/oracle_text.ttf`
 //! registered with `QFontDatabase.addApplicationFontFromData`).

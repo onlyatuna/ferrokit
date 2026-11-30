@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! String list container matching Qt's `QStringList`.
 
 use std::collections::HashSet;

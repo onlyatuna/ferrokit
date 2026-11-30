@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `libfontconfig`, loaded at run time, as far as Qt's `fontconfig catalog` uses it
 //! : the list of every font file with the properties Qt
 //! registers (`FcFontList`), the families fontconfig sorts for a pattern (`FcFontSort`, which

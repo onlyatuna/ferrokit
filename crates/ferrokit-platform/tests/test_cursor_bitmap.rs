@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Custom software cursor bitmaps and shape table checks.
 
 use ferrokit_platform::cursor::CursorShape;

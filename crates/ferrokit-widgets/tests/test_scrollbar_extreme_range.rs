@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Extreme ranges and steps must not overflow the slider arithmetic (debug builds panic on i32
 //! overflow): wheel, page click, thumb drag and thumb geometry all saturate.
 

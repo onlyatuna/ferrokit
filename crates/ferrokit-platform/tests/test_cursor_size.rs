@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QWindowsCursor::size` and `screenCursorSize` (:162-179).
 //! Expected values are worked out by hand from that source with `SM_CXCURSOR` = 32 (the Windows
 //! default), i.e. `baseSize` = 16, not by running the port.

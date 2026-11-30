@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Panic containment at Qt-style delivery boundaries.
 //
 // Python/PySide6 reference: a slot that raises does not stop the emitter or the loop; the

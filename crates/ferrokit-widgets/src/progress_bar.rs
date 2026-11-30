@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Horizontal or vertical progress indicator (`QProgressBar`).
 //!
 //! Value semantics follow: out-of-range values are ignored

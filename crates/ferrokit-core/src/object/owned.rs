@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! [`OwnedObject`]: the owner of a heap object that the registry also points to.
 
 use std::marker::PhantomData;

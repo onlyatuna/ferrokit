@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Framed container widget (`QFrame`) plus the reusable frame geometry/painting
 //! model shared by framed widgets such as `LCDNumber`.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 #![cfg(windows)]
 //! A started `Timer` delivers `timeout` through the event loop, and dropping it, also from one of
 //! its own slots, unregisters it. These tests use the public API with no `unsafe` at the call site.

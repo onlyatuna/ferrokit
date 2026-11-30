@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Signal::connect_local*`: slots that capture state of one thread (`Rc`, `RefCell`).
 //!
 //! A local slot runs only when the signal is emitted from the thread that connected it; any other

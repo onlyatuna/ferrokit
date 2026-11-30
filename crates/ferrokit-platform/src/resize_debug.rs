@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Opt-in interactive-resize diagnostics that work in release builds.
 //!
 //! Enabled by the `FERROKIT_RESIZE_DEBUG` environment variable (unset/`0` = off, zero behaviour

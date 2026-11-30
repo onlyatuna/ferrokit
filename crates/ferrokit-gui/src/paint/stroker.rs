@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! [`PainterPathStroker`]: converts a [`PainterPath`] into a fillable outline of its stroke via
 //! `tiny_skia::Path::stroke`.
 

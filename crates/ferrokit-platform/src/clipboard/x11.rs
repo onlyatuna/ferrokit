@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Linux X11 clipboard backend (`CLIPBOARD` selection via `x11rb`).
 
 use std::sync::atomic::{AtomicBool, Ordering};

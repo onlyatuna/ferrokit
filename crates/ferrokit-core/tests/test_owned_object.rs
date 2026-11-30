@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An owner and the registry's callbacks take turns using one object.
 //!
 //! [`OwnedObject`] and [`register_qobject_ptr`] give the registry the same pointer the owner uses,

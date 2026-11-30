@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A task that panics unwinds through `WidgetCommandQueue::flush` (the panic is the caller's to
 //! contain), but the tasks and layout requests queued behind it must not be lost with it.
 

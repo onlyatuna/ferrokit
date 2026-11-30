@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Document editing cursor and selection model (`QTextCursor` equivalent).
 //!
 //! Provides comprehensive text traversal, range selections, deletion, and formatted text insertion.

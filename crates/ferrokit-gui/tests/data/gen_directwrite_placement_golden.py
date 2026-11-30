@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates tests/data/directwrite_placement_golden.txt, the whole-string `QPainter.drawText`
 pixels of real Qt on Windows that tests/test_directwrite_placement.rs compares ferrokit's
 `Painter::draw_text` with.

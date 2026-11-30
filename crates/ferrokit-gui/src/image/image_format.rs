@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Image format definitions matching Qt 6 `QImage::Format`.
 
 /// Supported pixel formats for `Image` matching Qt `QImage::Format`.

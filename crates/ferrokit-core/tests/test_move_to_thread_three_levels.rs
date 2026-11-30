@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Verify move_to_thread updates ObjectData.thread_id on all descendant levels (three levels).
 //!
 //! Qt reference:

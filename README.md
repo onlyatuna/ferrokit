@@ -1,6 +1,6 @@
 # ferrokit
 
-A Rust implementation of a subset of Qt®: the object model, the event loop, signals and slots,
+An independent Rust GUI toolkit targeting behavioral compatibility with a subset of Qt: the object model, the event loop, signals and slots,
 painting, text layout, style sheets, widgets and layouts, and a Win32 platform layer.
 
 > **Status: 0.x, unstable API, not published to crates.io.**
@@ -61,17 +61,15 @@ cargo test --workspace
 
 ## License
 
-`ferrokit-core`, `ferrokit-gui`, `ferrokit-platform`, and `ferrokit-widgets` are licensed under
-`LGPL-3.0-only`, see [LICENSE](LICENSE). `ferrokit-derive` and `ferrokit-model` are dual-licensed
-`MIT OR Apache-2.0` ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)). ferrokit is an
-independent Rust GUI toolkit targeting observable behavioral compatibility with Qt 6 APIs; see
-[NOTICE](NOTICE). Qt is a registered trademark of The Qt Company Ltd. and its subsidiaries; this
-project is independent and is not affiliated with them.
+All crates in this repository (`ferrokit-core`, `ferrokit-gui`, `ferrokit-platform`,
+`ferrokit-widgets`, `ferrokit-derive`, `ferrokit-model`, and `fuzz`) are dual-licensed under
+`MIT OR Apache-2.0` ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
 
-Every Rust source file of the crates starts with an `SPDX-License-Identifier` line matching its
-crate's license (`LGPL-3.0-only` or `MIT OR Apache-2.0`). Unless you state otherwise, a contribution
-you submit is licensed under the target crate's license, with no additional terms.
+ferrokit is an independent Rust GUI toolkit targeting observable behavioral compatibility with Qt 6
+APIs; see [NOTICE](NOTICE) for third-party attributions. Qt is a registered trademark of The Qt
+Company Ltd. and its subsidiaries; this project is independent and is not affiliated with, endorsed
+by, or sponsored by The Qt Company.
 
-Rust links crates statically by default. If you distribute a closed-source program that includes
-ferrokit, section 4 of the LGPL applies to you, in particular its requirements about letting users
-relink the program with a modified version of the library. This is not legal advice.
+Every source file starts with an `SPDX-License-Identifier: MIT OR Apache-2.0` line. Unless you
+explicitly state otherwise, any contribution intentionally submitted for inclusion in ferrokit is
+dual-licensed as `MIT OR Apache-2.0`, without any additional terms or conditions.

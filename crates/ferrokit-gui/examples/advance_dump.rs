@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Prints `horizontal_advance_exact` for tab-separated `family  px  weight  text` lines on stdin, for
 //! comparison against `QFontMetricsF::horizontalAdvance`.
 //!

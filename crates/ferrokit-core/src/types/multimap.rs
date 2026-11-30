@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Multi-value map and hash containers matching Qt's `QMultiMap` and `QMultiHash`.
 
 use std::collections::{BTreeMap, HashMap};

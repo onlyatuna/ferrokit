@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Default size_hint and minimum_size_hint of EmptyWidget and Widget trait.
 //!
 //! Qt reference:

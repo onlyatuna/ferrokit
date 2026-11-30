@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 pub use crate::surface::PlatformSurface;
 pub use crate::surface::macos::CocoaLayerSurface;
 pub use crate::surface::wayland::WaylandShmSurface;

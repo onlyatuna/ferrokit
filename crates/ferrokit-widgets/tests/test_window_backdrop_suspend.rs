@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Window::suspend_backdrop` / `resume_backdrop` forward to the platform window, whose applied
 //! backdrop swaps Acrylic for the flat tint and back. The fake window drives its applied
 //! backdrop through `BackdropState`, like the native Windows window does.

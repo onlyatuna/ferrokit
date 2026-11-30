@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A parent never reads an owned child whose callback is running.
 //!
 //! The callback runs on `&mut self`. Reading the child from anywhere else meanwhile, even only its

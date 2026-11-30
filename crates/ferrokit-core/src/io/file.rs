@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QFile and QSaveFile abstractions (`QFile` and `QSaveFile` equivalents).
 //!
 //! Provides file-based random-access `IODevice` backed by native file handles,

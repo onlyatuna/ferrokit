@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 #![allow(non_snake_case, dead_code)]
 //! DirectComposition Hardware Accelerated Surface for Windows.
 //!

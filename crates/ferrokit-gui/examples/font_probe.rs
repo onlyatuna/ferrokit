@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Lists the fonts the text engine and an application ask for and what this machine has, for CI logs.
 //!
 //! A family that is not installed is not an error in the font database: `load_font_styled` quietly

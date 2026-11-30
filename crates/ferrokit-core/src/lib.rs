@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! ferrokit-core: Core primitives, event system, and object model.
 
 pub mod animation;

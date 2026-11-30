@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A `Timer` stays on the thread that created it.
 //!
 //! The handle is `!Send` and shares `Rc` state with the object the registry calls. Moving that

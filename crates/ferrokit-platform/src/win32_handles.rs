@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Ownership guards for Win32 handles.
 //!
 //! Every guard owns one handle, tolerates a null handle in `Drop`, and releases it with the one

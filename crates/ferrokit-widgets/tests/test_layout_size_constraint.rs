@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QLayout::activate` applies the top-level layout's `SizeConstraint` to its owner
 //!. With `SetDefaultConstraint` a window's minimum becomes the layout's total
 //! minimum size unless that axis has an explicit minimum, a child widget's becomes 0 (or the

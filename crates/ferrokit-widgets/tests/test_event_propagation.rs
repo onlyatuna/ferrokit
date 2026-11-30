@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Event translation and propagation.
 //!
 //! Qt delivers a mouse event to the widget under the cursor and, while the event comes back

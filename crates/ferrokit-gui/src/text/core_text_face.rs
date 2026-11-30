@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! macOS glyph backend: CoreText measures and rasterizes glyphs.
 //!
 //! * Line metrics: `CTFontGetAscent`, `CTFontGetDescent`, `CTFontGetLeading` truncated to 1/64 px.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Gradients and Brush styling (`QGradient` and `QBrush` equivalents).
 //!
 //! Provides linear and radial gradients, gradient stops, spread modes, and texture patterns.

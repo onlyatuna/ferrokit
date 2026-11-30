@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Queue and Stack containers matching Qt's `QQueue` and `QStack`.
 
 use std::collections::VecDeque;

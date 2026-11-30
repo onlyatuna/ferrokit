@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An event that is merged into a queued one is dropped after the queue and registry locks are
 //! released: the `Drop` of its payload may post events (or unregister objects), which takes those
 //! locks again on the same thread.

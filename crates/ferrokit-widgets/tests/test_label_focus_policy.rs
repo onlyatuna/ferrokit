@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Label focus policy: `QLabel` keeps `QWidget`'s `NoFocus` default, stores whatever
 //! `setFocusPolicy` is given, and joins the Tab chain once the policy has `TabFocus`.
 //!

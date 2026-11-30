@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QWindowsContext::handleExitSizeMove`: a window dragged by the
 //! native move loop never receives `WM_LBUTTONUP` (the loop swallows it), so Qt compares the
 //! application's idea of the pressed buttons with the physical state when `WM_EXITSIZEMOVE`

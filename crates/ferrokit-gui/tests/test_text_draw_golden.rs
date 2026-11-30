@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Whole-string advances and `drawText` pixels of real Qt 6.12.0: bidirectional text, tabs and
 //! control characters.
 //!

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native size limits of a real Win32 window: what `WM_GETMINMAXINFO` reports for the logical
 //! limits a `NativeWindow` carries, and what Windows does with them (`QWindowsGeometryHint`,
 //! ).

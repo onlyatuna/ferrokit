@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Single integration-test binary (one link step instead of one per file).
 
 // Several test files each include tests/support/probe_widget.rs on purpose, so every module keeps

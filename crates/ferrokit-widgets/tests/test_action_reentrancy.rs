@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QAction::activate` emits `toggled` / `changed` / `triggered` with no borrow of the action
 //! held, so a slot reads the state through its own handle (`QAction::isChecked()` in a slot).
 //! Slots must be `Send + Sync`, so they reach the thread-bound `Rc` through a thread-local.

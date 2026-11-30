@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QColor::darker` / `QColor::lighter` against PySide6 6.11.2.
 //!
 //! Every row is `(input RGBA, factor, darker(factor) RGBA, lighter(factor) RGBA)` measured with

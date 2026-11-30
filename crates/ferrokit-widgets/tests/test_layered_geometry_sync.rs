@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Does the layered content always describe the same rectangle as the HWND?
 //!
 //! Real `Window` (frameless + layered, like an overlay window), real HWND, real `WM_SIZE` from

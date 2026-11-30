@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Regression tests for `UniqueConnection` deduplication via explicit [`SlotId`] and [`SlotKey`].
 //!
 //! Comparing function pointer addresses (`fn(&T) as usize`) is not reliable in Rust:

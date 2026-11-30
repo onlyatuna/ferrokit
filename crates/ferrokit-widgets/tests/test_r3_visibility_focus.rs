@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Round-3 review: stacked pages, hide-time focus handover and a deferred disable.
 
 use ferrokit_core::event::{Event, EventKind, FocusReason};

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Routing table from a native window handle to the shared state its window procedure serves.
 //!
 //! A window procedure is a bare `extern "system"` function: it gets the window handle and nothing

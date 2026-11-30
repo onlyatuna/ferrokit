@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 1D/2D widget layout constraint solver and item sizing helpers.
 
 use crate::layout::Alignment;

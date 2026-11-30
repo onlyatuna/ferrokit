@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! StandardPaths cross-platform location resolver (`QStandardPaths` equivalent).
 //!
 //! Provides resolution of standard operating system directories, such as Desktop,

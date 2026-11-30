@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QLockFile advisory cross-process file lock abstraction (`QLockFile` equivalent).
 //!
 //! Provides advisory file locking across processes with process ID registration,

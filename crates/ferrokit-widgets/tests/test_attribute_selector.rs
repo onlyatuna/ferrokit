@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Attribute selectors `[prop="v"]` match the widget's own dynamic properties on every
 //! widget kind (`QPushButton`, `QFrame`, `QProgressBar`, `QMenu`), not only `QLabel`. The value the
 //! selector compares is the one set with `set_property` on that widget.

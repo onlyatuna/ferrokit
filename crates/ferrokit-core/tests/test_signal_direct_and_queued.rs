@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use ferrokit_core::event_loop::EventLoop;
 use ferrokit_core::object::{
     ObjectData, ObjectId, QObject, ThreadId, register_qobject_ptr, unregister_qobject,

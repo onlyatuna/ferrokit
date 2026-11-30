@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Cost of drawing a typical frame of overlay text, and how much of it is glyph rasterisation.
 use ferrokit_gui::geometry::primitives::PointF;
 use ferrokit_gui::paint::{Painter, Pen, Pixmap};

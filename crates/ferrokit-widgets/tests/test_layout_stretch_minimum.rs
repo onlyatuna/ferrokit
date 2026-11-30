@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `qGeomCalc` on equal-stretch chains, the shape of a `QGridLayout` whose
 //! columns all have stretch 1: each entry's smart size hint is its minimum, an entry that needs
 //! more than its share keeps its minimum and the others share the rest.

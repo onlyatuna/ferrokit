@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Dumps glyph coverage bitmaps of the active backend, for comparison against Qt.
 //!
 //! Usage: glyph_dump <font file> <logical size> <dpr> <chars>   (prints one JSON object per char)

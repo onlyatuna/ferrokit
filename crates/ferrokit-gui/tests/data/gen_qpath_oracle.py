@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates qpath_oracle.txt, the Qt measurements tests/test_qpath_stroker.rs compares against.
 
 Every value is read from the real QPainterPath / QPainterPathStroker of PySide6 (the file header

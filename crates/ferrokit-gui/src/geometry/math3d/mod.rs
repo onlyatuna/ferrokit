@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 3D Mathematics and Transformations (`QVector2D`, `QVector3D`, `QVector4D`, `QMatrix4x4`, `QQuaternion`).
 //!
 //! Provides vector math, 4x4 matrix transformations, projections (perspective and orthographic),
