@@ -219,7 +219,7 @@ impl rustybuzz::ttf_parser::OutlineBuilder for SkiaPathBuilder {
 
 /// Rasterizes a multi-layer OpenType color glyph into a 32-bit ARGB/RGBA premultiplied `Pixmap`.
 ///
-/// Mirrors Qt6's `QWindowsFontEngineDirectWrite::alphaRGBMapForGlyph` / `renderColr0GlyphRun`.
+/// Mirrors Qt6's `DirectWrite alpha/RGB glyph rendering` / `COLR v0 glyph rendering`.
 pub fn rasterize_color_glyph(
     font_data: &[u8],
     face_index: u32,

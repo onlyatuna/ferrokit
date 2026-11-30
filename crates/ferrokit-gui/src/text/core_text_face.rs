@@ -25,7 +25,7 @@
 //! legacy sub-pixel font smoothing.
 //! `CGFontRenderingFontSmoothingDisabled=NO` override brings back (`FontSmoothing::Subpixel`, which
 //! Qt draws as LCD masks with gamma correction) and the dark appearance, where Qt draws white on
-//! black (`QPlatformTheme::colorScheme`): glyphs are made for the light appearance.
+//! black (`platform backend`): glyphs are made for the light appearance.
 
 use crate::text::font::SharedFontData;
 use crate::text::glyph_face::{

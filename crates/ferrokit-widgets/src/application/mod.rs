@@ -31,7 +31,7 @@ thread_local! {
     static FOCUS_QUEUE: RefCell<Vec<FocusQueueEntry>> = const { RefCell::new(Vec::new()) };
     static FOCUS_CHANGED: RefCell<Option<FocusChangedSignal>> = const { RefCell::new(None) };
     static QUITTING: Cell<bool> = const { Cell::new(false) };
-    /// The platform showed the active override cursor itself (`QPlatformCursor::OverrideCursor`).
+    /// The platform showed the active override cursor itself (`platform backend`).
     static OVERRIDE_NATIVE: Cell<bool> = const { Cell::new(false) };
     static OVERRIDE_CURSORS: RefCell<Vec<ferrokit_platform::cursor::CursorShape>> = const { RefCell::new(Vec::new()) };
 }
@@ -217,7 +217,7 @@ impl Application {
     }
 
     /// Closes the visible top-level windows one by one, restarting the scan after each close since
-    /// closing can change the list (`QApplicationPrivate::tryCloseAllWidgetWindows`,
+    /// closing can change the list (`internal implementation`,
     /// ). Stops at the first refusal and returns false.
     fn try_close_all_top_level_windows() -> bool {
         let mut attempted: Vec<ObjectId> = Vec::new();
@@ -330,8 +330,8 @@ impl Application {
     }
 
     /// Whether a primary window is shown: one that takes part in `lastWindowClosed`, which a
-    /// window with a transient parent does not (`QGuiApplicationPrivate::lastWindowClosed`,
-    /// `QWindowPrivate::participatesInLastWindowClosed`).
+    /// window with a transient parent does not (`internal implementation`,
+    /// `internal implementation`).
     fn any_primary_window_visible() -> bool {
         VISIBLE_WINDOWS
             .try_with(|vis| {
@@ -349,7 +349,7 @@ impl Application {
             .unwrap_or(false)
     }
 
-    /// `QGuiApplicationPrivate::maybeLastWindowClosed`, run after a
+    /// `internal implementation`, run after a
     /// visible window has closed: when no visible top-level window is left, emits `lastWindowClosed`.
     /// If `quitOnLastWindowClosed` is set, the application quits. `quit` does nothing outside `exec`,
     /// as `canQuitAutomatically` requires.

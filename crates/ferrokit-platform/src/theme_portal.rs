@@ -2,14 +2,13 @@
 //! The `org.freedesktop.appearance` `color-scheme` setting of the XDG desktop portal, the source
 //! of the colour scheme on Linux (GNOME, KDE, and every desktop with a portal backend).
 //!
-//! Mirrors Qt 6.11 (reference behavior tag `v6.11.2`):
-//! - the XDG portal interface reads the setting once at start-up and
-//!   then follows the `SettingChanged` signal (the D-Bus settings listener,:
-//!   `org.freedesktop.portal.Settings` on `/org/freedesktop/portal/desktop`, no sender filter);
-//! - `QDBusSettings::XdgSettings::convertColorScheme` maps the value:
-//!   `0` no preference to `Unknown`, `1` prefer dark to `Dark`, `2` prefer light to `Light`;
-//! - GNOME color scheme detection falls back to what the GTK theme
-//!   name says when the portal reports `Unknown` (here: [`crate::theme::UnixTheme`]'s fallback).
+//! Mirrors XDG Desktop Portal settings behavior:
+//! - Reads `org.freedesktop.appearance` `color-scheme` on `org.freedesktop.portal.Settings`
+//!   (`/org/freedesktop/portal/desktop`, no sender filter) at startup and follows `SettingChanged`.
+//! - Maps values: `0` (no preference) -> `Unknown`, `1` (prefer dark) -> `Dark`,
+//!   `2` (prefer light) -> `Light`.
+//! - Falls back to GTK theme name detection when the portal reports `Unknown` (see
+//!   [`crate::theme::UnixTheme`]).
 //!
 //! Qt reads the value with `ReadAll` for the appearance namespace; this reads the one key with
 //! `Read`, which the same interface has offered since its first version.

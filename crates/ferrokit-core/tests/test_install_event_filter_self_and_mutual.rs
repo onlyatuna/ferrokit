@@ -2,7 +2,7 @@
 //! install_event_filter allows self and mutual cycles (Qt parity).
 //!
 //! Qt reference:
-//! - `corelib/kernel/qobject.cpp:2407-2423`:
+//! -
 //!   `QObject::installEventFilter` does not reject self (`obj == this`) or direct cycles.
 //!   It only validates thread affinity, removes existing entry, and prepends to the filter list.
 
@@ -73,7 +73,7 @@ fn install_event_filter_allows_self() {
     let ok = install_event_filter(unsafe { &mut (*obj_ptr).data }, id);
     assert!(
         ok,
-        "install_event_filter must allow installing self as filter (qobject.cpp:2407-2423)"
+        "install_event_filter must allow installing self as filter"
     );
     assert!(
         obj.data.event_filters().contains(id),
@@ -121,7 +121,7 @@ fn install_event_filter_allows_mutual_cycle() {
     assert!(ok_a, "obj_a installing obj_b must succeed");
     assert!(
         ok_b,
-        "obj_b installing obj_a must succeed even when obj_a filters obj_b (qobject.cpp:2407-2423)"
+        "obj_b installing obj_a must succeed even when obj_a filters obj_b"
     );
 
     // SAFETY: `obj_a` and `obj_b` are locals, unmoved and undropped until after this block, and

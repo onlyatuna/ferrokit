@@ -1444,7 +1444,7 @@ pub use unix_theme::UnixTheme;
 /// theme (its `theme_changed` is disconnected).
 ///
 /// The theme's `theme_changed` may fire on any thread; the style hints re-read the scheme and
-/// emit `color_scheme_changed` on the main thread (`QGuiApplicationPrivate::handleThemeChanged`,
+/// emit `color_scheme_changed` on the main thread (`internal implementation`,
 /// ).
 pub fn install_style_hints_theme(theme: Arc<dyn PlatformTheme>) {
     struct ThemeSource(Arc<dyn PlatformTheme>);

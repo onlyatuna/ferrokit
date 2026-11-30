@@ -290,7 +290,7 @@ fn give_focus(state: &Rc<FocusState>, widget: &WidgetRef, reason: FocusReason) {
     state.focused.set(Some(widget.borrow().id()));
     *widget.borrow().widget_base().focus_state.borrow_mut() = Rc::downgrade(state);
     record_focus_child(widget);
-    // `QApplicationPrivate::setFocusWidget`: the focus widget is current while `FocusIn` runs;
+    // `internal implementation`: the focus widget is current while `FocusIn` runs;
     // `focusChanged` follows it.
     let ticket = begin_publish(state, Some(widget));
     send_focus_in(widget, reason);

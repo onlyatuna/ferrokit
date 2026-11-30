@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 //! The colour scheme of `QStyleHints`: `colorScheme`, `setColorScheme` and `colorSchemeChanged`.
 //!
-//! Qt (6.11, reference behavior tag `v6.11.2`) keeps the effective scheme in `QStyleHintsPrivate::m_colorScheme`.
+//! Qt (6.11, reference behavior tag `v6.11.2`) keeps the effective scheme in `internal implementation`.
 //! Only the platform theme decides it: `QStyleHints::setColorScheme` does not store anything, it
-//! asks the platform theme (`QPlatformTheme::requestColorScheme`), and the
-//! theme reports back through `QGuiApplicationPrivate::handleThemeChanged`
-//! which calls `QStyleHintsPrivate::update(theme)`
+//! asks the platform theme (`platform backend`), and the
+//! theme reports back through `internal implementation`
+//! which calls `internal implementation(theme)`
 //! and so `updateColorScheme(theme->colorScheme)`. That function sets
 //! the cached scheme and emits `colorSchemeChanged` only when the scheme differs
 //!
 //! ferrokit mirrors that split. This crate owns the cached scheme, the signal and the
 //! override-request entry point; the platform layer (`ferrokit-platform`, which this crate cannot
-//! depend on) installs a [`ColorSchemeSource`] standing for `QPlatformTheme` and calls
+//! depend on) installs a [`ColorSchemeSource`] standing for `platform backend` and calls
 //! [`handle_theme_changed`] when the operating system's scheme moves.
 //!
 //! When the change is announced is platform dependent too: see [`handle_theme_changed`].
@@ -19,10 +19,10 @@
 //! What overriding means is platform-engine dependent, as in Qt: the Windows, GNOME and generic
 //! themes keep the request next to the system value, and the effective scheme is the request
 //! unless it is [`ColorScheme::Unknown`] (`QWindowsTheme::effectiveColorScheme`,
-//! `QGnomeThemePrivate::colorScheme`); the
+//! `internal implementation`); the
 //! Cocoa theme sets `NSApp.appearance` (`QCocoaTheme::requestColorScheme`,
 //! ); a theme that cannot override ignores the request, as the base
-//! `QPlatformTheme` does.
+//! `platform backend` does.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -53,13 +53,13 @@ impl From<u8> for ColorScheme {
     }
 }
 
-/// The part of `QPlatformTheme` that `QStyleHints` talks to. Installed by the platform layer with
+/// The part of `platform backend` that `QStyleHints` talks to. Installed by the platform layer with
 /// [`set_color_scheme_source`].
 pub trait ColorSchemeSource: Send + Sync {
-    /// `QPlatformTheme::colorScheme`: the effective scheme, an application override included.
+    /// `platform backend`: the effective scheme, an application override included.
     fn color_scheme(&self) -> ColorScheme;
 
-    /// `QPlatformTheme::requestColorScheme`: override the system scheme with `scheme`, or go back
+    /// `platform backend`: override the system scheme with `scheme`, or go back
     /// to following the system when it is [`ColorScheme::Unknown`]. The source reports the
     /// resulting change through [`handle_theme_changed`], the way a platform theme does through
     /// `QWindowSystemInterface::handleThemeChange`.
@@ -67,7 +67,7 @@ pub trait ColorSchemeSource: Send + Sync {
 }
 
 struct State {
-    /// `QStyleHintsPrivate::m_colorScheme`.
+    /// `internal implementation`.
     scheme: ColorScheme,
     source: Option<Arc<dyn ColorSchemeSource>>,
     changed: Option<Signal<ColorScheme>>,
@@ -101,7 +101,7 @@ fn run_on_main_thread(f: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// `QStyleHintsPrivate::updateColorScheme`: caches `scheme` and emits
+/// `internal implementation`: caches `scheme` and emits
 /// `colorSchemeChanged` when it differs. The signal is emitted with no lock held.
 fn update_color_scheme(scheme: ColorScheme) {
     let signal = {
@@ -115,7 +115,7 @@ fn update_color_scheme(scheme: ColorScheme) {
     signal.emit(&scheme);
 }
 
-/// `QStyleHintsPrivate::update`, the colour-scheme half: reads the
+/// `internal implementation`, the colour-scheme half: reads the
 /// source's current scheme. Must run on the main thread. `GuiApplication::new` runs it too, as
 /// `QGuiApplication`'s constructor does after the platform plugin is up
 pub(super) fn update_from_source() {
@@ -133,7 +133,7 @@ pub fn set_color_scheme_source(source: Arc<dyn ColorSchemeSource>) {
     run_on_main_thread(update_from_source);
 }
 
-/// `QGuiApplicationPrivate::handleThemeChanged`, for the colour
+/// `internal implementation`, for the colour
 /// scheme: the platform theme tells that something changed. The scheme is read from the source on
 /// the main thread, so `colorSchemeChanged` is emitted there whichever thread detected the change
 /// (a D-Bus listener thread, the window procedure of a window on another thread).

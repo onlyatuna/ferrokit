@@ -32,7 +32,7 @@ pub enum MouseButton {
 }
 
 /// The mouse buttons a window has seen pressed and not yet released (`Qt::MouseButtons` as
-/// `QGuiApplicationPrivate::mouse_buttons` tracks it). A backend whose native motion event does not
+/// `internal implementation` tracks it). A backend whose native motion event does not
 /// carry the button state keeps one of these and reports it on every `MouseMove`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PressedButtons(MouseButtons);

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! Text and clip under the painter's current transform, against Qt 6 (`qpainter.cpp`):
+//! Text and clip under the painter's current transform, against Qt 6
 //! - `drawText` draws transformed glyphs (`QPainter::drawText` under rotate/scale);
-//! - `setClipRect(QRectF)` maps the rect through the current matrix and replaces the clip
-//!   (`qpainter.cpp:2798-2816`, `qpainter.h:187`).
+//! - `setClipRect(QRectF)` maps the rect through the current matrix and replaces the clip.
 #![cfg(windows)]
 
 use ferrokit_gui::geometry::primitives::{PointF, RectF};
@@ -46,10 +45,7 @@ fn rotated_draw_text_rotates_the_glyph() {
         p.draw_text(PointF::new(0.0, 0.0), "I", &font);
     }
     let (w, h) = ink_size(&pm);
-    assert!(
-        w > h,
-        "rotated 'I' must be wide and flat (glyph rotated, qpainter.cpp drawText under rotation): w={w} h={h}"
-    );
+    assert!(w > h, "rotated 'I' must be wide and flat: w={w} h={h}");
 }
 
 #[test]

@@ -341,7 +341,7 @@ pub(crate) fn face_hint_style(preference: HintingPreference) -> HintStyle {
 /// When `false`, line metrics are rounded to whole pixels ([`LineMetrics::rounded`]), with
 /// leading taking up the difference.
 ///
-/// - **macOS (CoreText):** always `true` (`QFontEngineCoreText::supportsSubPixelPositions`,
+/// - **macOS (CoreText):** always `true` (`CoreText subpixel positioning`,
 ///   CoreText does not round line metrics regardless of hinting preference).
 /// - **Windows (DirectWrite):** `true` at ratio != 1.0 (sub-pixel / asymmetric), `false` at ratio 1.0
 ///   (full hinting) under default hinting.
@@ -386,7 +386,7 @@ pub fn with_global_font_database<R>(f: impl FnOnce(&mut FontDatabase) -> R) -> R
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     f(guard.get_or_insert_with(FontDatabase::new))
 }
-/// Resolves the primary font engine and its platform-aware fallback chain (`QFontEngineMulti` equivalent)
+/// Resolves the primary font engine and its platform-aware fallback chain (`multi-engine fallback chain` equivalent)
 /// using the process-wide global font database.
 pub fn resolve_font_engines_global(font: &Font) -> Vec<FontEngine> {
     with_global_font_database(|db| db.resolve_font_engines(font))
@@ -823,7 +823,7 @@ impl FontDatabase {
     }
 
     /// The name of a comma separated family list (`'Consolas', monospace`) that is used, with its
-    /// face; `None` when `family` is not a list or none of its names loads. `QFontDatabasePrivate::
+    /// face; `None` when `family` is not a list or none of its names loads. `internal state::
     /// load` looks the first family up on its own (`findFont`, passes 1 and 2) and hands the others
     /// on as `fallBackFamilies`, which the fallback pass (pass 4) tries in order before any
     /// substitute (`fallbacksForFamily`): the first name that is an installed family wins, and only

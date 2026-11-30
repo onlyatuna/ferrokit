@@ -222,8 +222,7 @@ impl FontMetrics {
         }
     }
 
-    /// The height of a line of text in `font` (`QTextLine::height`,:
-    /// [`layout_height`](Self::layout_height) rounded up).
+    /// The height of a line of text in `font` ([`layout_height`](Self::layout_height) rounded up).
     pub fn line_height(font: &Font) -> f32 {
         Self::layout_height(font).ceil()
     }
@@ -255,11 +254,9 @@ impl FontMetrics {
     }
 
     /// Ascent and descent, in pixels, of one line of `text` when it uses fallback font engines,
-    /// else `None` (the line is the primary font's own). Qt's line takes the largest ascent and the
-    /// largest descent of the engines its text items use, fallback engines included
-    /// (`QTextEngine::shapeText`,: the item's ascent becomes the larger of
-    /// its own and the actual engine's, descent likewise). The values are the engines' own, as
-    /// [`layout_height`](Self::layout_height) takes them.
+    /// else `None` (the line is the primary font's own). Takes the largest ascent and largest
+    /// descent across the engines used by the line's text items, including fallback engines. The
+    /// values are the engines' own, as [`layout_height`](Self::layout_height) takes them.
     pub fn fallback_line_metrics(font: &Font, text: &str) -> Option<(f32, f32)> {
         if font.font_data.is_some() || font.size <= 0.0 || text.is_empty() {
             return None;

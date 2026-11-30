@@ -46,10 +46,7 @@ fn event_loop_thread_quit_does_not_set_interruption() {
     handle.quit();
     let interrupted = handle.is_interruption_requested();
     let code = with_watchdog(5, move || handle.join());
-    assert!(
-        !interrupted,
-        "quit() must not request interruption (qthread.cpp:777-778)"
-    );
+    assert!(!interrupted, "quit must not request interruption");
     assert_eq!(code.unwrap(), 0);
 }
 
@@ -148,7 +145,7 @@ fn finished_signal_is_emitted_on_worker_thread() {
     assert_eq!(
         emitted_on,
         handle.id(),
-        "finished must be emitted on the thread that ran the body (qthread_unix.cpp:489)"
+        "finished must be emitted on the thread that ran the body"
     );
     with_watchdog(5, move || handle.join()).unwrap();
 }
@@ -218,7 +215,7 @@ mod windows_priority {
         let level = with_watchdog(5, move || handle.join()).unwrap();
         assert_eq!(
             level, THREAD_PRIORITY_HIGHEST,
-            "Inherit must copy the creator's priority (qthread_win.cpp:439-442)"
+            "Inherit must copy the creator's priority"
         );
     }
 }
@@ -244,11 +241,7 @@ fn idle_priority_sets_sched_idle() {
         .spawn(current_policy)
         .expect("spawn failed");
     let policy = with_watchdog(5, move || handle.join()).unwrap();
-    assert_eq!(
-        policy,
-        libc::SCHED_IDLE,
-        "Idle must run as SCHED_IDLE (qthread_unix.cpp:729-767)"
-    );
+    assert_eq!(policy, libc::SCHED_IDLE, "Idle must run as SCHED_IDLE");
 }
 
 #[test]
@@ -276,7 +269,7 @@ fn exit_ends_nested_event_loops_too() {
 /// The race behind a flake of `exit_ends_nested_event_loops_too`: `exit` lands after an event
 /// has decided to run a nested loop but before that loop is running, so only the outer loop is
 /// told. The nested loop must not run on (and hold the outer one forever): like `QEventLoop::exec`
-/// while `quitNow` is set (qeventloop.cpp:140-143), it returns -1 at once.
+/// while `quitNow` is set, it returns -1 at once.
 #[test]
 fn a_nested_loop_entered_after_exit_returns_at_once() {
     use ferrokit_core::event_loop::EventLoop;
@@ -410,7 +403,7 @@ mod swallowed_exit {
     }
 }
 
-/// `QThread::exit` ends the loops directly (qthread.cpp:775-788); it does not depend on an event
+/// `QThread::exit` ends the loops directly; it does not depend on an event
 /// that the thread's filters could consume.
 #[test]
 fn exit_is_not_swallowed_by_an_application_event_filter() {

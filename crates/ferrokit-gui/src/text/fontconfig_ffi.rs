@@ -3,7 +3,7 @@
 //! : the list of every font file with the properties Qt
 //! registers (`FcFontList`), the families fontconfig sorts for a pattern (`FcFontSort`, which
 //! `fallbacksForFamily` returns) and the character set of the font that matches a family
-//! (`FcFontMatch`, which `QFontEngineMultiFontConfig::shouldLoadFontEngineForCharacter` asks).
+//! (`FcFontMatch`, which `fontconfig fallback character coverage check` asks).
 //!
 //! Without the library (or under Miri, which cannot call it) every function answers `None`: the
 //! font database then has no fontconfig rules to follow and reads the font directories itself.

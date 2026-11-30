@@ -459,7 +459,7 @@ impl IccProfile {
                 .zip(pts)
                 .all(|(a, q)| (a.x - q.x).abs() < 0.004 && (a.y - q.y).abs() < 0.004)
         };
-        // `QColorSpacePrivate::identifyColorSpace` tolerance.
+        // `internal implementation` tolerance.
         let gamma_near =
             |t: f32| matches!(tf, TransferFunction::Gamma(g) if (g - t).abs() < 1.0 / 1024.0);
         if named_curve {

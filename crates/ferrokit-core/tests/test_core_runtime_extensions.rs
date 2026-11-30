@@ -103,12 +103,9 @@ fn test_qobject_dynamic_properties_and_events() {
 
     assert!(obj.property("custom_color").is_none());
 
-    // Setting an undeclared property creates it, emits DynamicPropertyChange, and returns false (qobject.cpp:4574)
+    // Setting an undeclared property creates it, emits DynamicPropertyChange, and returns false
     let changed = obj.set_property("custom_color", Variant::Color(255, 128, 0, 255));
-    assert!(
-        !changed,
-        "Setting undeclared property must return false (qobject.cpp:4574)"
-    );
+    assert!(!changed, "Setting undeclared property must return false");
     assert_eq!(
         obj.property("custom_color"),
         Some(Variant::Color(255, 128, 0, 255))
@@ -137,16 +134,16 @@ fn test_qobject_dynamic_properties_and_events() {
     );
     assert_eq!(*count.lock().unwrap(), 2);
 
-    // Setting Variant::Invalid on existing dynamic property removes it, emits DynamicPropertyChange, and returns false (qobject.cpp:4554-4574)
+    // Setting Variant::Invalid on existing dynamic property removes it, emits DynamicPropertyChange, and returns false
     let r_remove = obj.set_property("custom_color", Variant::Invalid);
     assert!(
         !r_remove,
-        "Removing dynamic property with Variant::Invalid must return false (qobject.cpp:4574)"
+        "Removing dynamic property with Variant::Invalid must return false"
     );
     assert_eq!(
         obj.property("custom_color"),
         None,
-        "Dynamic property must be removed after setting Variant::Invalid (qobject.cpp:4557)"
+        "Dynamic property must be removed after setting Variant::Invalid"
     );
     assert!(
         !obj.dynamic_property_names()

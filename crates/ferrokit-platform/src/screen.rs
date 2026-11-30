@@ -371,7 +371,7 @@ pub mod win32_screen {
             self.name.clone()
         }
 
-        /// `QScreenPrivate::updateGeometry` maps `rcMonitor` and `rcWork` with
+        /// `internal implementation` maps `rcMonitor` and `rcWork` with
         /// `fromNativeGlobalPosition` against this screen's native top-left (
         /// ), so the screen keeps its native top-left.
         fn geometry(&self) -> Rect {
@@ -413,7 +413,7 @@ pub mod win32_screen {
             }
         }
 
-        // QScreenPrivate::updateGeometry maps rcMonitor and rcWork with fromNativeGlobalPosition,
+        // internal implementation maps rcMonitor and rcWork with fromNativeGlobalPosition,
         // relative to the screen's native top-left,
         // so a screen keeps its native top-left and only its size scales.
 

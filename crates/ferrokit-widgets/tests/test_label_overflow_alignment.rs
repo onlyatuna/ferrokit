@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-//! `QLabel` text wider than its rect, against Qt 6 (`qpainter.cpp:7415-7470`): the aligned
+//! `QLabel` text wider than its rect, against Qt 6: the aligned
 //! offset is not clamped, so centred/right text overflows symmetrically (`xoff` at 7426-7429),
 //! and the overflow is clipped to the label rect (`setClipRect` at 7442-7446).
 #![cfg(windows)]
@@ -75,7 +75,7 @@ fn assert_overflow_offset(align: Alignment, x0_of: impl Fn(f32, f32) -> f32) {
 
     assert!(
         got.data() == want.data(),
-        "{align:?} overflow must start at x={x0} (qpainter.cpp:7426-7429); first differing column {:?}",
+        "{align:?} overflow must start at x={x0}; first differing column {:?}",
         first_diff_column(&got, &want)
     );
 }
@@ -110,7 +110,7 @@ fn overflowing_label_text_is_clipped_to_the_label_rect_on_both_sides() {
             let alpha = data[((y * pw + x) * 4 + 3) as usize];
             assert_eq!(
                 alpha, 0,
-                "overflow text drawn outside the label rect at x={x} y={y} (qpainter.cpp:7442-7446)"
+                "overflow text drawn outside the label rect at x={x} y={y}"
             );
         }
     }
