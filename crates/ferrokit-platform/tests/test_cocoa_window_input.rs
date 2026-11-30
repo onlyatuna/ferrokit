@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native input of `CocoaNativeWindow`: what AppKit's `FerrokitNSView` methods do with an `NSEvent`,
 //! run against the mock runtime with mock events (`MockObjcRuntime::object_with`). The mock
 //! models the content view as a flipped view at the window origin, so a position given in

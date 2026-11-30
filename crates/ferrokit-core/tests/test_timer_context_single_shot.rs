@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Timer::single_shot_with_context` (Qt `QTimer::singleShot(msec, context, functor)`,
 //! ): runs once on the context's thread, never early, follows the
 //! context across `move_to_thread`, and is dropped unrun when the context is destroyed first.

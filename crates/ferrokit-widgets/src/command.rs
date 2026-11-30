@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Deferred command queue for safely decoupling tree modifications and layout updates
 //! from synchronous event handlers and callbacks.
 

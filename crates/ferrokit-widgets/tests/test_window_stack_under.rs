@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Window::stack_under`: a top-level window placed directly below another one.
 //!
 //! Real Win32 windows, checked against the system z-order (a walk of `GetWindow(GW_HWNDNEXT)`

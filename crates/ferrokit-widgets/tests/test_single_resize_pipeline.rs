@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! One native `WM_SIZE` must produce exactly one canonical resize delivery
 //! (`WindowSystemEvent::Resize`) and at most one render/present, even when the window is bound
 //! to an event loop (which makes the platform layer post window events to the QObject).

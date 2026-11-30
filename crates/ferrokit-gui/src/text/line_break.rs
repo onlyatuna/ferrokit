@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Line break opportunities of a text, as `QTextEngine` takes them from `QUnicodeTools`
 //! (UAX #14).
 

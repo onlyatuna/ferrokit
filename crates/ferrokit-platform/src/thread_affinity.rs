@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Compile-time checks of which platform types may cross threads.
 //!
 //! Native-window, menu, tray, surface and presenter wrappers hold raw OS handles (`HWND`, GDI and

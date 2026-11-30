@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QVariant dynamic type system (`QVariant` equivalent).
 //!
 //! Provides an extensible, union-like dynamic container that can store primitive values,

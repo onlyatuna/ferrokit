@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A focus widget can keep Tab/Backtab for itself instead of letting them move the focus
 //! (`QWidget::event` is overridable in Qt). `KeySequenceEdit` keeps them unless they are among its
 //! finishing key combinations, which default to Tab and Backtab.

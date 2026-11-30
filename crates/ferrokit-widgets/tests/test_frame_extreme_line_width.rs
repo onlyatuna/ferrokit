@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An extreme `lineWidth`/`midLineWidth` must not overflow the frame-width arithmetic or make the
 //! bevel painter loop once per pixel of the width (Qt's own `int` math is undefined there).
 

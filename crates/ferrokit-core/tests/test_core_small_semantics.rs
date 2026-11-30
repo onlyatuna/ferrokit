@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Small core semantics: foreign-thread `start_timer`, ChildRemoved filtering on drop, and panic
 //! containment while a dropped child notifies its parent.
 

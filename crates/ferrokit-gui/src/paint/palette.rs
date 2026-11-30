@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Palette and Color management (`QPalette` equivalent).
 //!
 //! Provides color group management (Active, Inactive, Disabled) and color roles

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates the fixtures and the golden of tests/test_directwrite_modes.rs: what real Qt on
 Windows lays out and draws at a device pixel ratio of 1, where `QWindowsFontEngineDirectWrite`
 picks its rendering mode and its advances from the font's `maxp` and `gasp` tables.

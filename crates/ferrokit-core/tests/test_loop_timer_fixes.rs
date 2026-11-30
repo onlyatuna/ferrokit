@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Event loop and timer fixes from the loop/timer review: killed zero timers, quit semantics,
 //! panic containment in timer delivery, ordered expiry, single-shot callbacks behind a filter,
 //! and the cost of draining a large posted-event queue.

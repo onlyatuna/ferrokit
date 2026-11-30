@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Cost and heap allocations of drawing a frame of text through every glyph blit path of
 //! `Painter::draw_glyph_run`: the source-over fast path, and the `composite_masked` path that
 //! non-source-over composition modes take (grey masks, LCD masks and colour emoji).

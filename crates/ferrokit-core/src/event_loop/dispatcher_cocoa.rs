@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! macOS AppKit / CoreFoundation GUI event dispatcher.
 //!
 //! ferrokit's `EventLoop` delivers posted events and timer events around each

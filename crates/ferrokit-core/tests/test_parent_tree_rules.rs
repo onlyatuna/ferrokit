@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Parent changes never make an object its own ancestor, and a parent that goes away leaves its
 //! non-owned children without a parent.
 //!

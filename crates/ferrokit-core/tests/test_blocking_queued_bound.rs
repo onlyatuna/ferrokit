@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A `BlockingQueuedConnection` waits for its call to be delivered or dropped, never for a call
 //! nobody can deliver any more.
 //!

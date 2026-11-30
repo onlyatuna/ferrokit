@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The Linux glyph backend (`SkrifaFace` on upstream `skrifa` and `ab_glyph_rasterizer`) against
 //! reference outlines, bitmaps, and metrics from FreeType 2.14.2 and Qt 6.12 for the synthetic
 //! fixture fonts `tests/data/ft_golden.ttf` and `ft_golden.otf` and for `oracle_text.ttf`; no

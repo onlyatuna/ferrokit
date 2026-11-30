@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates oracle_text.ttf and text_layout_oracle.txt for tests/test_text_layout_oracle.rs.
 
 The fixture is what PySide6's real QTextLayout / QTextLine measure; the file header records the

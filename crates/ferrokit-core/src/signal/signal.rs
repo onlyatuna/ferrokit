@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 #![allow(clippy::unnecessary_map_or, clippy::bool_assert_comparison)]
 
 use parking_lot::Mutex;

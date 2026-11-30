@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `TextLayout` / `TextLine` (`QTextLayout` / `QTextLine`) against Qt 6.11.2.
 //!
 //! `tests/data/text_layout_oracle.txt` holds measurements of PySide6 6.11.2's real `QTextLayout`

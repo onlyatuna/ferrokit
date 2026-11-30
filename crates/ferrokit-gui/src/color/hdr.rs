@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! High Dynamic Range (HDR) floating-point color representation (`QRgbaFloat32` equivalent).
 //!
 //! Supports extended dynamic range values (components > 1.0), linear light operations,

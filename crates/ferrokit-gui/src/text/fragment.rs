@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Continuous run of text sharing uniform character formatting (`QTextFragment` equivalent).
 
 use crate::text::format::TextCharFormat;

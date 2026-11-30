@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 2D Line primitives (`QLine` and `QLineF` equivalent).
 //!
 //! Provides geometric line segments in integer (`Line`) and floating-point (`LineF`)

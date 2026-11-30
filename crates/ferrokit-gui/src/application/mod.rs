@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 mod color_scheme;
 pub use color_scheme::{
     ColorScheme, ColorSchemeSource, handle_theme_changed, set_color_scheme_source,

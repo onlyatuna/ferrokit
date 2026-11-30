@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Headless platform for tests: every window is a fake that hands its `WindowSystemEventHandler`
 //! to a thread-local slot, so a test feeds native events straight into the widget layer without a
 //! real HWND. Include with `#[path = "support/headless.rs"] mod headless;`.

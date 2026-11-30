@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! What happens to the events still queued when a thread's last event loop is dropped.
 //!
 //! Nothing can turn the queue after that, so: a `DeferredDelete` is completed, as Qt does when a

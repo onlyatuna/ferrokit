@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Longhand margin properties (margin-top, margin-right, margin-bottom, margin-left).
 //!
 //! Qt reference: parses `margin-top`, `margin-right`, `margin-bottom`, `margin-left`.

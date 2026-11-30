@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A rect clip under a rotated transform stays a rotated rectangle (a transformed path clip),
 //! not its bounding box: `QPainter::setClipRect(QRectF)` goes to `QPaintEngine::clip(QVectorPath)`
 //!, and `QRasterPaintEngine::clip(const QRect&)` falls back to

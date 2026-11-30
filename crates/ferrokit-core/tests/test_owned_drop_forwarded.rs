@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An `OwnedObject` dropped on a thread other than its registration thread forwards the
 //! destruction to the registration thread (like `deleteLater`).
 

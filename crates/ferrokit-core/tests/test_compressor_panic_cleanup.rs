@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A user `EventCompressor` that panics while a post is under the queue and registry locks must
 //! not stop later object destruction or event loop teardown on that thread.
 //!

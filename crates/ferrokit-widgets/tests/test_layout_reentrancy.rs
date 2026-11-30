@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A slot adds a row to the layout its own widget sits in ("add on click"). The widget is
 //! mutably borrowed by its event delivery, so the layout cannot place it right now; it stays
 //! invalid and runs once the borrow ends (Qt posts a `LayoutRequest`, `QLayout::invalidate`).

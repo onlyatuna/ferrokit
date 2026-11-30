@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Color system and color management (`QColor`, `QColorSpace`, `QColorTransform`, `QPixelFormat`, HDR).
 //!
 //! Provides modern pixel format definitions, color space representation (sRGB, Display P3,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tests verifying ObjectData encapsulation and memory safety invariants.
 //!
 //! ObjectData fields (`id`, `parent`, `children`, `thread_id`, `owned_children`) are private,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The HarfBuzz face of a font engine is built once and reused for every string it shapes.
 //!
 //! Qt keeps the `hb_face_t` on the `QFontEngine` (`hb_qt_face_get_for_engine`,

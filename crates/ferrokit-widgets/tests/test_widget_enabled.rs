@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QWidget::setEnabled` passes the effective state down the tree
 //!: a child under a disabled parent is disabled and cannot be enabled on
 //! its own, and a child disabled explicitly stays disabled when the parent comes back. Every

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Thread lifecycle: completion state, quit vs. interruption, exit codes, the
 //! `started`/`finished` signals, and requested priority. Every blocking call goes through
 //! `with_watchdog` or a `recv_timeout`, so a regression fails instead of hanging.

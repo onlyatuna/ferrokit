@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Widget drawing policy and style metrics.
 //!
 //! Widgets pass immutable state options to a style, keeping state and input handling

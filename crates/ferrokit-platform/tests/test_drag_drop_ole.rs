@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The OLE drop target: interface discovery, decoding of the real data object, effects.
 #![cfg(windows)]
 

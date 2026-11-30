@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Core geometric types (`QSize`, `QSizeF`, `QLine`, `QLineF`, `QMargins`, `QMarginsF` equivalents).
 
 use std::fmt;

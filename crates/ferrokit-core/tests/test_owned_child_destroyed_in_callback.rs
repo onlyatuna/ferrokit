@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A parent dropped from inside the callback of one of its owned children.
 //!
 //! Qt destroys every child with its parent at once, even a child whose slot is running; the rest

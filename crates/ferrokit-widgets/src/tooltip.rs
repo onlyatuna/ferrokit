@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tool tips: `the tooltip controller` and the application-level protocol that wakes one up.
 //!
 //! Qt shows a tool tip in two steps, and ferrokit keeps them apart as Qt does.

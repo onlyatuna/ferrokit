@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Quaternion for 3D rotations and spherical linear interpolation (`QQuaternion` equivalent).
 
 use super::matrix4x4::Matrix4x4;

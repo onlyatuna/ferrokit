@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Window size limits: the logical minimum and maximum a window carries and the native tracking
 //! sizes derived from them (minimum and maximum window sizes, the geometry hint helper).
 //!

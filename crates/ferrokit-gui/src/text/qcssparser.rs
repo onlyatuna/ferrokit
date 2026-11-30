@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! CSS/QSS parser and abstract syntax tree.
 
 use tiny_skia::Color;

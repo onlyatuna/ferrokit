@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Which pixel `Painter::draw_text` blits a glyph at when the pen has a fraction.
 //!
 //! Qt blits at `qFloor(position.x)` for engines that position glyphs at sub-pixel offsets, for the

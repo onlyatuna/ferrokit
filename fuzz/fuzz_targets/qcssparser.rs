@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 #![no_main]
 //! Qt style sheet parser: arbitrary text must never panic, hang or exhaust memory.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Application::focus_widget` follows the window focus managers and holds the widget weakly;
 //! `focus_changed` fires on every change, as `QApplication::focusChanged` does.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Signal::connect_local_to` and its variants: slots that are not `Send`, connected against a
 //! context object (Qt `connect(sender, signal, context, functor, type)`).
 //!

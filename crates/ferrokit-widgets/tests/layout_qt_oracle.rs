@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Replays the PySide6 layout oracle (`fixtures/layout_qt_oracle.txt`) in-process against the
 //! Rust layout engine. Each record is a layout line and the rectangles Qt produced for its items;
 //! hidden items are recorded as `-` and not compared. Recorded with PySide6 6.11.2.

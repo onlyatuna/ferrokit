@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A window that gains or loses the system focus becomes (or stops being)
 //! `QApplication::activeWindow()`, receives `WindowActivate` / `WindowDeactivate`, and every
 //! widget in it answers `isActiveWindow()` accordingly.

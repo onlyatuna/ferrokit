@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QLabel` size hints of text with carriage returns, as measured against PySide6 6.11.2 with the
 //! synthetic oracle font (16 px; every advance is a multiple of 1/64 px, so the numbers do not
 //! depend on the platform's font engine; "a" is 7.5 px, "b" 7.625 px, a space 4 px):

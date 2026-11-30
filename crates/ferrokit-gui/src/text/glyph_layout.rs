@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Glyph shaping, font-run partitioning, glyph bitmap caching, and layout metrics.
 
 use crate::text::color_glyph;

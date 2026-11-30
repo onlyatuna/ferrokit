@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A `ProgressBar` dropped while one of its own callbacks runs.
 //!
 //! `impl Drop for ProgressBar` calls `unregister_qobject`, which needs the bar's memory to stay

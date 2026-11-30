@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates the golden of tests/test_directwrite_faces.rs: what real Qt on Windows lays out and
 draws for faces that need DirectWrite's font simulations or that are a member of a font
 collection, at device pixel ratios 1 and 1.25.

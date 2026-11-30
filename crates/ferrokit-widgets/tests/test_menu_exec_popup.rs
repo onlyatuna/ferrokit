@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QMenu::exec` (here `exec_popup`) triggers the chosen action and returns it, and a `WM_QUIT`
 //! that arrives while the menu is open is not lost (`QMenu::exec` runs a nested event loop that
 //! re-posts a quit it consumed).

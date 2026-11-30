@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! PainterPath: Composite 2D vector path representation (`QPainterPath` equivalent).
 //!
 //! Supports subpaths, line/quad/cubic bezier curves, arcs, rectangles, ellipses,

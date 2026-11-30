@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A disabled widget matches QSS `:disabled` rules.
 //!
 //! `pseudoClass(QStyle::State)` maps a missing `State_Enabled` to `PseudoClass_Disabled`

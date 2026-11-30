@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `darker` / `lighter` brightness adjustments on the painter's `tiny_skia::Color`.
 //!
 //! Both delegate to [`super::qcolor::Color::darker`] / [`super::qcolor::Color::lighter`]; the

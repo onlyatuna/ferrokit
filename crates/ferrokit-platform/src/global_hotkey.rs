@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Application-wide hotkeys that need no window of their own.
 //!
 //! [`GlobalHotkeyManager`] owns a worker thread (Windows: a thread with a message queue, to which

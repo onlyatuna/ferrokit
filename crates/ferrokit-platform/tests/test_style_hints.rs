@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `GuiApplication::style_hints().color_scheme()` / `set_color_scheme` / `color_scheme_changed`
 //! driven by a mock platform theme (`GenericTheme`): which scheme is effective, when the signal
 //! fires, and what an override does. Qt: `QStyleHints::colorScheme`, `setColorScheme`,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QWidget::raise` / `activateWindow` on a window, and the `Hide` a window sends its widgets.
 //!
 //! Real Win32 windows. Raising is checked against the system z-order, which does not depend on

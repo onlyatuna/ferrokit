@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Colour representation supporting RGB, HSV, HSL, and CMYK models with 16-bit per-channel
 //! storage and W3C CSS/SVG named colour parsing.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Destroying an object that still has timers started with `QObject::start_timer` releases the
 //! native timers, as `kill_timer` does. The native timer is what keeps posting `WM_TIMER` to the
 //! loop's window, so it is checked directly, not only through the callbacks that no longer run:

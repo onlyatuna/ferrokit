@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QFont::Tag` / `QFont::setFeature` and what the features do to shaping.
 //!
 //! The tag and feature-map tests mirror `QFont::Tag` and `QFont::setFeature`/`unsetFeature`/

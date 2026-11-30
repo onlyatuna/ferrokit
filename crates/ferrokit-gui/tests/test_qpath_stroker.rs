@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QPainterPath::arcTo` / `arcMoveTo`, `QPainterPathStroker` and `QPainter::drawPolygon` of
 //! `ferrokit_gui::paint` against Qt 6.11.2.
 //!

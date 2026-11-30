@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Opt-in startup timing (`FERROKIT_STARTUP_TRACE=1`, or a log file path).
 //!
 //! Every line is `epoch_ms +since_first_event_ms [thread] indent label  (duration)`. The epoch

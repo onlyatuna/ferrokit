@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QScrollArea` input: a bar that is no longer needed puts the content back at the origin, a
 //! wheel that moves nothing is left to the parent, horizontal wheels use their own axis, and
 //! the scroll bars take mouse presses (`QAbstractScrollArea` scroll bar widgets are children of

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A submenu that opens to the left grows the popup window leftwards. The parent's
 //! pixels must then sit at a whole-device-pixel offset from the native window origin, so they match
 //! the frame drawn with the submenu closed. `Menu::present_popup` moves the parent by

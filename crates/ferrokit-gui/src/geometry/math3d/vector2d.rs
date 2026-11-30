@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! 2D Vector in 3D/graphics space (`QVector2D` equivalent).
 
 use super::super::primitives::{Point, PointF};

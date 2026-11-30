@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Color Space representation (`QColorSpace` equivalent).
 //!
 //! Encapsulates chromaticity primaries (Red, Green, Blue, White Point),

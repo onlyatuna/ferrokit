@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A `Precise` timer on Windows is driven by a multimedia timer owned by the thread that armed it.
 //! These tests follow that native timer through the lifecycle paths that cross threads:
 //!

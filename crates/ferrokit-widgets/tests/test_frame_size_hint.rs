@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Frame size_hint and minimum_size_hint match Qt.
 //!
 //! Qt reference: `QFrame::sizeHint`

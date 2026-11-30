@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The registry keeps an index from a parent to the registered objects whose record links to it,
 //! and a thread move reads the subtree from that index instead of walking every registered object.
 //!

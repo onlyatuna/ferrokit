@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A `Quit` addressed to the application object is an event: application event filters see it,
 //! and a consumed Quit must not end exec.
 use parking_lot::Mutex;

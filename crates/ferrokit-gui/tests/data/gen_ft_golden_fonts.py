@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Builds the synthetic fixture fonts of the FreeType goldens (`ft_golden.ttf`, `ft_golden.otf`).
 
 The fonts hold a few glyphs that exercise what `SkrifaFace` and `ftgrays` have to reproduce from
@@ -12,7 +12,7 @@ FreeType and Qt what they make of them.
 
     python gen_ft_golden_fonts.py          # writes ft_golden.ttf and ft_golden.otf next to the script
 
-Needs fontTools. The fonts are original work of the ferrokit contributors (LGPL-3.0-only).
+Needs fontTools. The fonts are original work of the ferrokit contributors (MIT OR Apache-2.0).
 """
 import array
 import os
@@ -204,7 +204,7 @@ def setup_common(fb, names, advances, family):
         {
             "familyName": family,
             "styleName": "Regular",
-            "copyright": "Original work of the ferrokit contributors, LGPL-3.0-only",
+            "copyright": "Original work of the ferrokit contributors, MIT OR Apache-2.0",
         }
     )
     fb.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200,
@@ -481,7 +481,7 @@ def build_accents_ttf(path):
     fb.setupHorizontalMetrics({n: (advances[n], 0) for n in names})
     fb.setupHorizontalHeader(ascent=800, descent=-200)
     fb.setupNameTable({"familyName": ACCENTS_FAMILY, "styleName": "Regular",
-                       "copyright": "Original work of the ferrokit contributors, LGPL-3.0-only"})
+                       "copyright": "Original work of the ferrokit contributors, MIT OR Apache-2.0"})
     fb.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200,
                 sxHeight=XH, sCapHeight=CAP)
     fb.setupPost()

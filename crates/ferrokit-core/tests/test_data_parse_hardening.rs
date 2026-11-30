@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Hostile-input hardening for the JSON parser, Variant/DataStream deserialization and types.
 
 use ferrokit_core::*;

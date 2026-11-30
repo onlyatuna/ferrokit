@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Pure-Rust OpenType/TrueType outline glyph backend using `ttf-parser` and `ab_glyph_rasterizer`.
 
 use crate::text::color_glyph::SkiaPathBuilder;

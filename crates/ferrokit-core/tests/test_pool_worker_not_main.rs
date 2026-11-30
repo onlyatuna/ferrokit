@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A pool worker that queries main-thread status before any application exists must not be
 //! reported as the main thread. Qt has no such notion: `QThread::isMainThread` is true only on
 //! the thread that created the `QCoreApplication`.

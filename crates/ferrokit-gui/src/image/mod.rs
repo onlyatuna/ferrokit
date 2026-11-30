@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! # Image System
 //!
 //! Provides the canonical CPU-side 2D image buffer, format conversions, zero-copy views,

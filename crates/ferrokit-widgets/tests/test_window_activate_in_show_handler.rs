@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `activate_window` called from a `Show` handler: the native window is still hidden while the
 //! handlers run, so the request is deferred until it is shown. The fake platform window logs the
 //! calls it receives.

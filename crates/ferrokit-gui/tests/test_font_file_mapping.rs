@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `SharedFontData::from_file` copies font files safely, while `SharedFontData::from_file_mmap`
 //! maps immutable font files on Windows with `FILE_SHARE_READ` and copies elsewhere.
 use ferrokit_gui::text::font::SharedFontData;

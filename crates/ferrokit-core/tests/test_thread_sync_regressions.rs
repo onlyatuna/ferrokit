@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Regression tests for the thread/sync, future, pool, task and channel primitives.
 //!
 //! The `GUARD` timeout below only turns a lost wakeup into a test failure instead of a hang; no

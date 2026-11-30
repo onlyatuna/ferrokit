@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QKeySequence` text and the modifier set + Win32 virtual key a global hotkey is registered
 //! with: the combinations the HUD offers ("Alt+C", "Ctrl+Shift+H", "F10", "Ctrl+Alt+Shift+F23")
 //! and the round trip for every key `to_hotkey` accepts.

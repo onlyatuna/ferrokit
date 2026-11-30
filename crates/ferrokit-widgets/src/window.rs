@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use crate::hit_test::EventTreeDispatcher;
 use crate::widget::{EmptyWidget, WidgetRef, hide_children, show_children_first};
 use ferrokit_core::event::{ContextMenuReason, Event, EventKind};

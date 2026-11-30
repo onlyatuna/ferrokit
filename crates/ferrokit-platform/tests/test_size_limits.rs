@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native size limits from logical ones, independent of the platform: `toNativeSizeConstrained`
 //! and the way `QWindowsGeometryHint::applyToMinMaxInfo`
 //! (:1238-1262) chooses which `MINMAXINFO` fields to write. Pure functions: this is not a test of

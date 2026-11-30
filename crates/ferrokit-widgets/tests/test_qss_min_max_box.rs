@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QSS `min/max-width/height` name the content box: Qt adds padding and border when it sets
 //! `minimumSize`/`maximumSize`
 //! and `QLabel::sizeHint` is expanded to `minimumSize` but never taken from

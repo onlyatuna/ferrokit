@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A popup menu is kept inside the work area of the screen under the point it opens at, not the
 //! primary screen's: `QMenuPrivate::popup` clamps to `popupGeometry(QGuiApplication::screenAt(p))`
 //!. A fake platform with two side-by-side screens shows a

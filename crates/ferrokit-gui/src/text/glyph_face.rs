@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Font face abstraction for character-to-glyph mapping, metrics, and glyph rasterization.
 //!
 //! Each platform selects an appropriate rasterizer backend (DirectWrite on Windows, CoreText on

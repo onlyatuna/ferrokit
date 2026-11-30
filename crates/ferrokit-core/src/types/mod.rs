@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Core data structures and canonical Qt-to-Rust type mapping conventions.
 //!
 //! # Qt to Rust Public API Conventions

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QLabel` sizing under a style sheet, as measured against PySide6 (Qt 6, Windows):
 //! - no padding/border: the size hint is exactly the text (57x14 for a 14px "Antigravity");
 //! - with a box (`padding: 1px 4px; border: 1px`) the width grows by border + padding + the advance

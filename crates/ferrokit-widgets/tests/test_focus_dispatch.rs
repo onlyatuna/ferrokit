@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Focus delivery parity: one `focusInEvent` / `focusOutEvent` per focus change, Tab navigation
 //! rules of `QWidget::event` (not with Ctrl or Alt held), and click focus
 //! (`giveFocusAccordingToFocusPolicy`) skipping disabled widgets.

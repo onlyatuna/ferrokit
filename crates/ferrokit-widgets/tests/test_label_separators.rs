@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QLabel` size hints of plain text with the Unicode line and paragraph separators, as measured
 //! against PySide6 6.11.2 with the synthetic oracle font (16 px; "a" is 7.5 px, "b" 7.625 px,
 //! "c" 7.75 px, "d" 7.875 px):

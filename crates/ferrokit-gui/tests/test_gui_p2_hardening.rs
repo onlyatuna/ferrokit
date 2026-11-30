@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Regression tests for GUI hardening: PPM header limits, raw-text HTML elements, 32-bit
 //! overflows in scroll/clear/icon sizing, and cursor positions after merging inserts.
 

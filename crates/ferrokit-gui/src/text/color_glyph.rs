@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use crate::text::glyph_face::{GlyphFace, GlyphMetrics};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
 

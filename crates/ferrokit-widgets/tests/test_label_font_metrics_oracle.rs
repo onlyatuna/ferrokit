@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QLabel::sizeHint` and `minimumSizeHint` of labels whose line height, leading and average
 //! character width come from the font's tables, against Qt 6.11.2 (PySide6, Windows; the numbers
 //! are hardcoded from the runs of `QLabel` with the oracle font of the gui tests registered with

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `CocoaClipboard` and the Quartz cursor position against fake `NSPasteboard` / Quartz
 //! backends: the call sequences and the Qt mapping are checked on any OS.
 

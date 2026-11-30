@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Qt's Windows plugin registers its window class with `CS_DBLCLKS`
 //!, so the OS reports double clicks, and the generic
 //! layer delivers `Press, Release, DblClick, Release`: the second

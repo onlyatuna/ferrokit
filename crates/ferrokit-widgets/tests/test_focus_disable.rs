@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Disabling the focus widget takes the focus away from it.
 //!
 //! `QWidgetPrivate::setEnabled_helper`: when the widget being disabled is

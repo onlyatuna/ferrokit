@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A panic in a paint handler that unwinds out of `Window::render_and_present` must not leave the
 //! window believing it is still rendering: that flag turns every later `update()` into a no-op.
 //! (Qt does not unwind; this is the panic containment the embedding application relies on.)

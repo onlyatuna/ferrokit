@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! macOS AppKit checks on the process's real main thread.
 //!
 //! AppKit objects (NSWindow, NSStatusItem, NSMenu, NSCursor, NSApplication) belong to the main

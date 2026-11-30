@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QResource virtual embedded resource system (`QResource` and `qrc` equivalent).
 //!
 //! Provides in-memory virtual file system access to bundled assets via

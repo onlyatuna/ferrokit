@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Composition Modes for rendering (`QPainter::CompositionMode` equivalent).
 //!
 //! Provides Porter-Duff and advanced blend modes compatible with Qt and SVG compositing specs.

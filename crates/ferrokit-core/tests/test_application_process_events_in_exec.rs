@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QCoreApplication::processEvents` called from a handler that runs inside `exec` must pump
 //! the running loop: events posted before the call are delivered before it returns.
 

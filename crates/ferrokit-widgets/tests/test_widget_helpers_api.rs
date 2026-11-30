@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Widget helpers: `underMouse`, `raise` / `lower`, `ensurePolished`, `isAncestorOf`, `mapToGlobal`,
 //! `grabMouse`, accessible name / description, `pos` / `size` / `geometry` / `windowOpacity` as
 //! animation targets, the installed layout reached through `as_any_mut`, a style sheet

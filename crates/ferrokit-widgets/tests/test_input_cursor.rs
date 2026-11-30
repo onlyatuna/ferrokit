@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Cursor and pointer-state APIs: `QWidget::setCursor/unsetCursor/cursor`, the application
 //! override cursor stack, `QCursor::pos/setPos`, `QGuiApplication::mouseButtons`, and the
 //! native side of `QWidget::grabMouse` (`QWindow::setMouseGrabEnabled`).

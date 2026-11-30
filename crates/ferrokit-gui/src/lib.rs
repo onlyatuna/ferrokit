@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! ferrokit-gui: 2D graphics, windowing events, and rendering abstractions.
 
 pub mod alignment;

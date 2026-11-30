@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Shared `Widget` boilerplate for the leaf input widgets (combo box, spin
 //! boxes, sliders, dial, progress bar).
 //!

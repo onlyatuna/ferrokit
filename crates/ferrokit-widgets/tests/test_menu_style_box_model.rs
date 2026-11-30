@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `MenuStyle` follows `QStyleSheetStyle`'s menu box model (measured with PySide6 6.11.2 on the
 //! a card-style sheet: rows 27 px, separators 9 px, first row at y = 5, a menu with a
 //! checkable item 20 px wider than the same one without).

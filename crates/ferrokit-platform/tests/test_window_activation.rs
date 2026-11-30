@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `PlatformWindow::is_active` and `WindowFlags::TOOLTIP` (`Qt::ToolTip`): a tooltip window is
 //! shown without taking activation, so showing it never moves the foreground away from the
 //! window it annotates.

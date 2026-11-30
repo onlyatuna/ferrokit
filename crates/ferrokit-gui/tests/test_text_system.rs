@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Comprehensive integration tests for Rich Text, Formatting, Document, Layout, and Syntax Highlighting.
 
 use ferrokit_gui::text::*;

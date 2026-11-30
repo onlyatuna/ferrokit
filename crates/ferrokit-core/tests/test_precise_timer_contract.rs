@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `Precise` timer contract on Windows, checked as properties, not as latency figures:
 //!
 //! - a timer never fires before its expiry (1 ms is only the clock's measurement tolerance);

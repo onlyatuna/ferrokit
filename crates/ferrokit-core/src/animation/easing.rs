@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QEasingCurve easing functions (`QEasingCurve` equivalent).
 //!
 //! Provides 40+ easing curve algorithms matching Qt's `QEasingCurve::Type`

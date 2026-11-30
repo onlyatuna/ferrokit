@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! macOS main-thread entry: application setup and the Cocoa event loop on the process's real main
 //! thread.
 //!

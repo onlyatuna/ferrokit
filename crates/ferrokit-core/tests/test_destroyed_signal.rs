@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QObject::destroyed(QObject*)`: every object has a `destroyed` signal that carries its id.
 //!
 //! Qt `~QObject` emits it first, before the object's connections are cut and before its children

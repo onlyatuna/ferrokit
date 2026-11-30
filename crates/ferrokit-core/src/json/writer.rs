@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! JSON serialization and formatting (Compact and Indented).
 //!
 //! Provides customizable JSON serialization matching `QJsonDocument::JsonFormat`.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QWidget::setMask` / `clearMask` / `mask` and top-level windows
 //! that have a parent (`QWidget(parent, Qt::Tool | ...)`, `QWindow::setTransientParent`).
 //!

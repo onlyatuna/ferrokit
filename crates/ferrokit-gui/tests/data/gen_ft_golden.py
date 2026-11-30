@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates ft_golden.txt and qt_golden.txt, the FreeType and Qt measurements that
 tests/test_ft_golden.rs compares the Linux glyph backend (`SkrifaFace`, `ftgrays`) against.
 

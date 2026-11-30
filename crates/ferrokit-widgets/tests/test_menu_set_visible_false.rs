@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QMenu::hideEvent` clears the current action, which also closes the open sub-menu
 //! (`hideEvent` -> `setCurrentAction(nullptr)`): hiding through `setVisible(false)`
 //! leaves neither a highlighted item nor a visible sub-menu behind.

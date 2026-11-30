@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Painter primitives and 2D vector painting subsystem (`QPainter` equivalent).
 //!
 //! Controls stroke styling, fill patterns (gradients, textures, solid), transform stack,

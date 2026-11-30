@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Events posted to a thread whose event loop does not exist yet.
 //!
 //! Qt queues them on the receiver thread's `postEventList` regardless of whether a dispatcher

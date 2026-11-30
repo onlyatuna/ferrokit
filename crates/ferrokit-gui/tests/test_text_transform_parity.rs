@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Text and clip under the painter's current transform, against Qt 6
 //! - `drawText` draws transformed glyphs (`QPainter::drawText` under rotate/scale);
 //! - `setClipRect(QRectF)` maps the rect through the current matrix and replaces the clip.

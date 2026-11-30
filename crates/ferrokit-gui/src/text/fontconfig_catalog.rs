@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The font families the Linux font database knows, built the way it builds them
 //! (fontconfig catalog and `pattern registration`, fontconfig database,
 //! with `style registration` of font database), and the lookups the catalog runs on them

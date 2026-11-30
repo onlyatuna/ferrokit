@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Object state that must follow `QObject::moveToThread`.
 //!
 //! - Timers are disarmed on the source and re-armed on the target.

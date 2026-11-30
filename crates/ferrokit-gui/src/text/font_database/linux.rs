@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Linux font database backed by fontconfig catalog resolution and per-script fallback chains.
 
 use super::*;

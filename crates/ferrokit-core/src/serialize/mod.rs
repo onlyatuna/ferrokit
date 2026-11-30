@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Binary and textual serialization framework (`QDataStream` and `QTextStream` equivalents).
 //!
 //! Provides platform-independent binary serialization with configurable endianness

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A multimedia timer as the native source of `Precise` timers on Windows (as in Qt).
 //!
 //! `SetTimer` delivers `WM_TIMER` on the system tick (about 15.6 ms), so a 5 ms timer runs about

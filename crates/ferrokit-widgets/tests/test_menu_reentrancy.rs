@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QMenu::aboutToShow` / `aboutToHide` of a sub-menu run with no borrow of the sub-menu held:
 //! filling a menu from `aboutToShow` is the Qt idiom and needs the menu itself.
 //! Slots must be `Send + Sync`, so they reach the thread-bound `Rc` through a thread-local.

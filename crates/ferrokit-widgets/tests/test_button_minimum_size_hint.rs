@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Button::minimum_size_hint matches size_hint.
 //!
 //! Qt reference: `QPushButton::minimumSizeHint` returns `sizeHint`.

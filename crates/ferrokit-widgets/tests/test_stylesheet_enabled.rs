@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! An enabled widget matches QSS `:enabled` rules, a disabled one
 //! does not.
 //!

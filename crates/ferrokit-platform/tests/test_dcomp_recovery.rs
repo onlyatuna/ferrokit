@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tests DirectComposition device loss resilience, GDI fallback, and WindowSystem self-healing.
 #![cfg(windows)]
 

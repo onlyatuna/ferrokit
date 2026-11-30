@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! fontdue (reference) vs OutlineFace (ttf-parser + exact-coverage rasterizer): metrics, pixel
 //! differences, cost, memory.
 use ferrokit_gui::text::font::SharedFontData;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QScrollArea` follows its content widget's resizes (`QScrollArea::eventFilter` on `Resize`,
 //! installed by `setWidget`): for a content that overrides `set_geometry`, while the area is
 //! borrowed, and before the content has a parent link.

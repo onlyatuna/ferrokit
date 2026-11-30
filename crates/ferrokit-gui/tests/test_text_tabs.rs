@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tab stops of `TextDocument`, as measured against PySide6 6.11.2 (`QTextDocument` with a document
 //! margin of 0, `QTextOption::setTabStopDistance` on its default text option) with the synthetic
 //! oracle font (16 px; "a" is 7.5 px, "b" 7.625 px). The line layout itself is covered by the

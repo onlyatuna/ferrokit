@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 pub(crate) mod macos;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod x11;

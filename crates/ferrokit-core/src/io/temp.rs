@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QTemporaryFile and QTemporaryDir abstractions (`QTemporaryFile` and `QTemporaryDir` equivalents).
 //!
 //! Provides automatic cleanup of uniquely named temporary files and directories upon drop.

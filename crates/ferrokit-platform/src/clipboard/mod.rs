@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 pub mod macos;
 #[cfg(target_os = "linux")]
 pub mod x11;

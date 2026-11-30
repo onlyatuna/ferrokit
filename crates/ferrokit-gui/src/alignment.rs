@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Qt::Alignment`: the one alignment type of layout items, labels, progress bars and text blocks.
 
 use crate::application::LayoutDirection;

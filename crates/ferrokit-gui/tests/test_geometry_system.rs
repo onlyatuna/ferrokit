@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Integration tests for Complete Geometry, Region Algebra, and 3D Math subsystem.
 
 use ferrokit_gui::geometry::*;

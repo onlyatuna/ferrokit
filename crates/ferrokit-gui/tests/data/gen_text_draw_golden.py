@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LGPL-3.0-only
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates text_draw_golden.txt, the measurements of real Qt that tests/test_text_draw_golden.rs
 compares `FontMetrics::horizontal_advance_exact` and `Painter::draw_text` with: the advance of a
 whole string (`QFontMetricsF::horizontalAdvance`, with and without a `QTextOption`) and the

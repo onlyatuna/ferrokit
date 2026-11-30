@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Zero-copy pixel buffer views matching `QImageView` / `ImageSpan`.
 
 use crate::geometry::primitives::Rect;

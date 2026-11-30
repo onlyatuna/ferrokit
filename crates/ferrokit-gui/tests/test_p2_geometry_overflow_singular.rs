@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! P2 geometry regressions (issue #67): i32 edge overflow, Region scaling/overflow,
 //! and scale-relative singularity detection in `Transform2D`, `Transform`, `Matrix4x4`.
 

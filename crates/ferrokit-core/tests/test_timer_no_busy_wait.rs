@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A loop waiting for a coarse timer sleeps until the timer's message arrives; it does not spin.
 
 #![cfg(windows)]

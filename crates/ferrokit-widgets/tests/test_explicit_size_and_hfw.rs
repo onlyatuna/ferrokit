@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Explicit `minimumSize` / `maximumSize` / `fixedSize` on a widget are the limits the
 //! layout engine uses, and
 //! `QWidget::setMinimumSize` / `setMaximumSize` / `setFixedSize` resize the widget when it violates

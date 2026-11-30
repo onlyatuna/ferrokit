@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Headless generic double-click tests. The fake platform
 //! hands each window's `WindowSystemEventHandler` to a thread-local slot; the tests feed events
 //! directly. No real HWND, no mouse moves, no real_windows.

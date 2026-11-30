@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Kerning source selection for shaped text runs based on OpenType layout tables and script rules.
 //!
 //! A text string is segmented into Unicode script runs, and each run is shaped with its resolved

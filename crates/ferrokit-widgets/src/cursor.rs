@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The static functions of `QCursor`: the pointer position.
 //!
 //! A widget's cursor shape is `Widget::set_cursor`; the application-wide shape is

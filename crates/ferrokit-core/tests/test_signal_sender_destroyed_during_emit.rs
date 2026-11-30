@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A slot destroys the object whose signal is being emitted.
 //!
 //! Qt stops such an emission: `~QObject` disconnects every receiver and zeroes the connection

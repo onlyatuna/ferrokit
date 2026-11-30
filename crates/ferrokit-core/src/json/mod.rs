@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! JSON data modeling, parsing, and serialization (`QJsonDocument`, `QJsonObject`,
 //! `QJsonArray`, and `QJsonValue` equivalents).
 //!

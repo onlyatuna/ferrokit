@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Text smoothing configuration and power-law gamma transfer lookup tables for linear-light glyph
 //! compositing.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A minimal D-Bus client: message framing, `AUTH EXTERNAL`, `Hello`, and a send queue that
 //! honours a non-blocking socket.
 //!

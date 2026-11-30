@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Date, Time, and DateTime types (`QDate`, `QTime`, `QDateTime` equivalents).
 //!
 //! Provides lightweight, standard calendar date and clock time representations

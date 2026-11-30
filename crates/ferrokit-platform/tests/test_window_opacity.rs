@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `setWindowOpacity` must take effect whichever presenter a window ends up with
 //!.
 #![cfg(windows)]

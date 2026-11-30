@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QJsonObject equivalent map implementation.
 //!
 //! Encapsulates a JSON object with sorted key-value pairs (`BTreeMap` backed),

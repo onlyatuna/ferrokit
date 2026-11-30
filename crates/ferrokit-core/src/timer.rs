@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Timer module modeled after Qt timer mechanism (QTimer, QTimerInfo).
 
 use std::cell::{Cell, RefCell};

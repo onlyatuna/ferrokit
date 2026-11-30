@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `letter-spacing` in a `Label`'s size hint (a card title style).
 //!
 //! Qt stores the spacing as `QFixed::fromReal(0.4)` = 25/64 px, truncated to 26.6 fixed point

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Grid `addLayout` / `removeWidget`, layout-level alignment (`QLayout::setAlignment`
 //! on the layout itself), nested-layout alignment forwarding, grid height-for-width and the
 //! parentless grid spacing.

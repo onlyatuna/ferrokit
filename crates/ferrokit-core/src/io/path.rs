@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Cross-platform Path manipulation utilities (`QDir` path methods equivalent).
 //!
 //! Provides normalization, native separator conversion, relative path resolution,

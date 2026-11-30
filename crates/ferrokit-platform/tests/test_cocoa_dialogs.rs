@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The AppKit dialog logic (`NSOpenPanel`/`NSSavePanel`/`NSAlert`) against a recording
 //! `DialogRuntime`: the message sequence, argument values, result mapping, main-thread guard and
 //! the autorelease-pool / `release` balance are checked on every OS, without AppKit.

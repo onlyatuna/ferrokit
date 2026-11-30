@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QObject::setProperty` does not repaint or restyle: a style property written to a widget
 //! leaves its pending dirty region alone.
 

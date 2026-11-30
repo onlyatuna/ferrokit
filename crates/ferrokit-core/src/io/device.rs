@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QIODevice trait and OpenMode definitions (`QIODevice` equivalent).
 //!
 //! Provides the core abstraction for sequential and random-access I/O devices,

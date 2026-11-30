@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Linux/Unix glyph backend: `skrifa` hinted outlines rasterized with `ab_glyph_rasterizer`.
 //!
 //! A glyph goes through the steps FreeType glyph backend takes it through:

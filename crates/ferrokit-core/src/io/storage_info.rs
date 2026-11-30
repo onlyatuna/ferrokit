@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! QStorageInfo volume and disk space query abstraction (`QStorageInfo` equivalent).
 //!
 //! Provides disk partition, volume name, file system type, total space, and free space inspection.

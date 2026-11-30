@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Per-item layout alignment (`QLayoutItem::setAlignment`).
 //!
 //! An aligned item is not stretched to fill its cell: on an aligned axis it shrinks to its size

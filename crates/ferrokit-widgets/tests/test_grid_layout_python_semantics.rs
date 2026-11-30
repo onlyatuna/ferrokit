@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use ferrokit_widgets::*;
 
 // Qt: QGridLayout::spacing returns -1 unless horizontal == vertical.

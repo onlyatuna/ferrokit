@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QStackedLayout::setGeometry`, StackOne mode: only the current
 //! widget is placed, with `widget->setGeometry(rect)` on the whole layout rectangle. Contents
 //! margins are not applied, other pages keep their geometry, and the widget's own minimum and

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QSystemTrayIcon::activated(ActivationReason)` on the back ends that are not Windows: the
 //! StatusNotifierItem calls of a Linux desktop (`QStatusNotifierItemAdaptor`) against the
 //! in-memory bus, and the AppKit status item (`QCocoaSystemTrayIcon::emitActivated`) against the

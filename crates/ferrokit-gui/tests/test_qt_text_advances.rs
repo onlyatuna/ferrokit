@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Text widths must equal what `QFontMetricsF::horizontalAdvance` returns on Windows (Qt 6.11.2,
 //! PySide6), at every device pixel ratio. The expected numbers were measured there; the wide sweep
 //! over fonts, sizes and strings is a separate PySide6 comparison script.

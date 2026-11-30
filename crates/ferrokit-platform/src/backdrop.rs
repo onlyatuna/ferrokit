@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Backdrop materials module
 
 /// Backdrop materials corresponding to Windows 11 / Windows 10 DWM visual styles.
