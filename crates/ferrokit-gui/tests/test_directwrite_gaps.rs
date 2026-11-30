@@ -8,7 +8,7 @@
 //!   text from the `kern` table, which needs the script of the run (Qt's script items,
 //!   `QUnicodeTools::initScripts`) and applies at a device pixel ratio other than 1;
 //! * the line metrics of fonts with embedded bitmaps (MS Gothic, SimSun, MingLiU, Calibri), which
-//!   Qt keeps from DirectWrite (`QFontEngine::initializeHeightMetrics`) instead of reading the
+//!   Qt keeps from DirectWrite (DirectWrite height metrics) instead of reading the
 //!   font's tables and rounding.
 //!
 //! The system fonts are compared only when the file on this machine is the one the golden was

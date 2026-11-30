@@ -2,7 +2,7 @@
 //! Which pixel `Painter::draw_text` blits a glyph at when the pen has a fraction.
 //!
 //! Qt blits at `qFloor(position.x)` for engines that position glyphs at sub-pixel offsets, for the
-//! Windows engines and for its FreeType engine (`QFontEngine::getGlyphPositions`,
+//! Windows engines and for its FreeType engine (glyph positioning,
 //! `QRasterPaintEngine::drawCachedGlyphs`); ferrokit's FreeType-style face (`SkrifaFace`, Linux and
 //! the other Unix systems but macOS) places glyphs that way. Fully hinted, it has no sub-pixel
 //! positions, so a glyph sits at the floor of its pen. Windows is compared against Qt in

@@ -630,7 +630,7 @@ mod label {
     #[test]
     fn item5_rich_label_taller_than_its_rect_never_starts_above_it() {
         // probe (200x8): item5_short_label_ink_rich_vcenter == rich_bottom == rich_top (0,2,15,7):
-        // `QLabelPrivate::layoutRect` clamps the offset at 0.
+        // label layout rect clamps the offset at 0.
         let _dir = with_direction(LayoutDirection::LeftToRight);
         let rich = |align: Alignment| {
             let mut l = label("<b>Hg</b>", align, W, 8, None);

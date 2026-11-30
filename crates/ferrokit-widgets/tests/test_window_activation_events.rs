@@ -3,7 +3,7 @@
 //! `QApplication::activeWindow()`, receives `WindowActivate` / `WindowDeactivate`, and every
 //! widget in it answers `isActiveWindow()` accordingly.
 //!
-//! Qt: `QApplicationPrivate::setActiveWindow` sets the active window
+//! Qt: active-window tracking sets the active window
 //! and sends the events; `QWidget::event` passes them to visible
 //! non-window children; `QWidget::isActiveWindow`.
 #![cfg(windows)]

@@ -1521,7 +1521,7 @@ fn test_qt_mac_flip_point_and_rect_are_reversible() {
     use ferrokit_gui::geometry::primitives::{Point, Rect};
     use ferrokit_platform::{qt_mac_flip_point, qt_mac_flip_rect};
 
-    // Verify screen geometry transformation functions (aligned with Qt qt_mac_flip / QCocoaScreen::mapToNative / mapFromNative)
+    // Verify screen geometry transformation functions (aligned with Qt macOS screen coordinate mapping / mapFromNative)
     let screen_height = 1080;
     let qt_pt = Point::new(150, 200);
     let cocoa_pt = qt_mac_flip_point(qt_pt, screen_height);

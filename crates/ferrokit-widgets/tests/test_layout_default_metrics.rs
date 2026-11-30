@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Qt default layout margins and spacing.
-//! `QLayoutPrivate::getMargin`: explicit
+//! layout margin resolution: explicit
 //! margin if set; else 0 for a nested layout; else the owner style's `PM_Layout*Margin`.
 //! `PM_LayoutLeft/Top/Right/BottomMargin`
 //! 11 for a window, 9 for a child widget; `PM_LayoutHorizontalSpacing` 6.

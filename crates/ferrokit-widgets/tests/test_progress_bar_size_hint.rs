@@ -108,7 +108,7 @@ fn test_vertical_progress_bar_min_max_are_not_transposed() {
 /// QSS `width`/`height` are the contents size (`QRenderRule::contentsSize`). They
 /// are not `min-*`/`max-*`: `setGeometry` sets `minimumSize`/`maximumSize` only for an axis that has
 /// a `min-*`/`max-*` declaration; `CT_ProgressBar` returns
-/// `rule.size(sz)` when there is a contents size (`:5487-5489`).
+/// `rule.size(sz)` when there is a contents size.
 /// Expected numbers are PySide6 measurements (DPR 1.25 and 1.0 agree).
 fn limits(qss: &str) -> ([i32; 2], [i32; 2], [i32; 2], [i32; 2]) {
     ferrokit_gui::text::font_database::set_application_device_pixel_ratio(1.25);

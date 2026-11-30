@@ -18,10 +18,8 @@
 //!
 //! What overriding means is platform-engine dependent, as in Qt: the Windows, GNOME and generic
 //! themes keep the request next to the system value, and the effective scheme is the request
-//! unless it is [`ColorScheme::Unknown`] (`QWindowsTheme::effectiveColorScheme`,
-//! `internal implementation`); the
-//! Cocoa theme sets `NSApp.appearance` (`QCocoaTheme::requestColorScheme`,
-//! ); a theme that cannot override ignores the request, as the base
+//! unless it is [`ColorScheme::Unknown`]; the Cocoa theme sets `NSApp.appearance`;
+//! a theme that cannot override ignores the request, as the base
 //! `platform backend` does.
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -126,8 +124,8 @@ pub(super) fn update_from_source() {
 }
 
 /// Installs the platform theme `QStyleHints` reads and overrides through, and takes over its
-/// current scheme (`QGuiApplicationPrivate` does the same after the platform plugin is up,
-/// ). Called by the platform layer; a later call replaces the source.
+/// current scheme once the platform plugin is up. Called by the platform layer; a later call
+/// replaces the source.
 pub fn set_color_scheme_source(source: Arc<dyn ColorSchemeSource>) {
     state().source = Some(source);
     run_on_main_thread(update_from_source);

@@ -17,8 +17,8 @@ fn grid_stretch_and_minimum_read_back_what_was_set() {
     assert_eq!(grid.row_minimum_height(2), 18);
 }
 
-// Unset entries read 0 (QGridLayoutPrivate expands with zero-initialised entries; see
-// and the setters at:90-99).
+// Unset entries read 0 (grid layout expands with zero-initialised entries; see
+// and the setters setters).
 #[test]
 fn grid_unset_stretch_and_minimum_read_zero() {
     let grid = GridLayout::new();

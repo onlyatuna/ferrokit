@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QEvent::EnabledChange`.
 //!
-//! `QWidgetPrivate::setEnabled_helper` sends `EnabledChange` to each widget
+//! widget enabled-state propagation sends `EnabledChange` to each widget
 //! whose effective state changes, after its children (and after the focus move when it was the
 //! focus widget); nothing when the state does not change.
 //! Reference: PySide6 6.11.2, `root` holding `c` (with buttons `x`, `a`) and button `b`:

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QSystemTrayIcon::activated(ActivationReason)` on the back ends that are not Windows: the
 //! StatusNotifierItem calls of a Linux desktop (`QStatusNotifierItemAdaptor`) against the
-//! in-memory bus, and the AppKit status item (`QCocoaSystemTrayIcon::emitActivated`) against the
+//! in-memory bus, and the AppKit status item (the Cocoa tray activation handler) against the
 //! mock Objective-C runtime. Neither runs against a real desktop here: the Linux test uses a
 //! scripted bus and the macOS one fake AppKit objects, so a real StatusNotifierHost or a real
 //! status bar is still unverified.

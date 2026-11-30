@@ -303,7 +303,7 @@ fn move_loop_ends(hwnd: HWND) {
 /// The move loop takes the mouse from the window with capture changes of its own and swallows the
 /// release. Qt does nothing with them: the windows plugin of Qt 6.12.0 has no
 /// `WM_CAPTURECHANGED` handling, `QGuiApplication::mouseButtons()` keeps the held button for the
-/// whole loop and `WM_EXITSIZEMOVE` reconciles it (`QWindowsContext::handleExitSizeMove`,
+/// whole loop and `WM_EXITSIZEMOVE` reconciles it (Win32 exit-size-move handling,
 /// ). An application that asks "is a button held?" while its window
 /// is dragged (to show where the window will dock, say) must get yes.
 #[test]
@@ -569,7 +569,7 @@ fn a_move_loop_that_ends_over_the_title_bar_sends_no_client_release() {
 }
 
 /// Ending a running composition clears the preedit with an empty event
-/// (`QWindowsInputContext::endComposition`); an end without a start sends nothing.
+/// (Win32 IME end-composition); an end without a start sends nothing.
 #[test]
 fn ending_an_ime_composition_clears_the_preedit() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{

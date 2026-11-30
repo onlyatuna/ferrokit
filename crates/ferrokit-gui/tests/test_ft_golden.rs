@@ -390,7 +390,7 @@ fn glyph_face_bitmaps_equal_freetypes() {
     }
 }
 
-/// The advance Qt lays a glyph out with (`QFontEngineFT::recalcAdvances`): the hinted advance
+/// The advance Qt lays a glyph out with (FreeType glyph advances): the hinted advance
 /// rounded to whole pixels for full hinting, the linear (design) advance otherwise.
 #[test]
 fn layout_advances_follow_freetypes_metrics() {

@@ -1381,9 +1381,9 @@ impl Window {
         self.platform_window.borrow_mut().set_click_through(enabled);
     }
 
-    /// the widget on the window: the window is clipped to `region`
-    /// (window coordinates, device-independent pixels; `QWindowsWindow::setMask` is a window
-    /// region, `SetWindowRgn`) and the content outside it is not painted. Empty removes the mask.
+    /// Sets the window mask: the window is clipped to `region`
+    /// (window coordinates, device-independent pixels; `SetWindowRgn` on Windows) and the content
+    /// outside it is not painted. Empty removes the mask.
     /// The same as [`Widget::set_mask`] on the root widget.
     pub fn set_mask(&mut self, region: &Region) {
         self.root_widget.borrow().set_mask(region);
@@ -1411,12 +1411,12 @@ impl Window {
         Ok(window)
     }
 
-    /// `QWindow::setTransientParent` (widget internals): `parent`
+    /// Sets the transient parent of this window: `parent`
     /// owns this window. On Windows the system keeps it above `parent`, hides, minimizes and
-    /// shows it with `parent`, and gives it no taskbar button (`QWindowsWindow::updateTransientParent`).
+    /// shows it with `parent`, and gives it no taskbar button.
     /// A window with a transient parent is a secondary window: closing it never ends the
-    /// application, and it does not keep the application alive when the last primary window closes
-    /// (`internal implementation`). `None` removes the owner. A `parent`
+    /// application, and it does not keep the application alive when the last primary window closes.
+    /// `None` removes the owner. A `parent`
     /// that is itself transient to this window is refused (a cycle) and the owner stays.
     ///
     /// The owner relationship ends when either window is dropped; dropping `parent` neither
@@ -1480,10 +1480,10 @@ impl Window {
         self.platform_window.borrow().opacity()
     }
 
-    /// the widget: each axis is kept in `0..=WINDOW_SIZE_MAX`
-    /// and `WINDOW_SIZE_MAX` is read as 0 (`:3947-3950`, so `set_fixed_size(WINDOW_SIZE_MAX,
+    /// Sets the window's minimum size: each axis is kept in `0..=WINDOW_SIZE_MAX`
+    /// and `WINDOW_SIZE_MAX` is read as 0 (so `set_fixed_size(WINDOW_SIZE_MAX,
     /// WINDOW_SIZE_MAX)` unlocks a window), an unchanged minimum is a no-op, and the axes that are
-    /// set become explicit (`:3971`). Unlike `QWindow::setMinimumSize`, which resizes a window that
+    /// set become explicit. Unlike `QWindow::setMinimumSize`, which resizes a window that
     /// is outside the new bounds at once, it does not:
     /// the next render of a visible window with a root layout does (`sync_top_level_minimum`).
     pub fn set_minimum_size(&mut self, min_w: i32, min_h: i32) {
@@ -1539,12 +1539,12 @@ impl Window {
     }
 
     /// Top-level bounds from the root layout's size constraint (applied
-    /// through `setMinimumSize` / `setMaximumSize` at `:1096-1122`). With the default constraint an
+    /// through `setMinimumSize` / `setMaximumSize`). With the default constraint an
     /// axis without an explicit minimum takes the root layout's minimum size and an explicit axis
     /// keeps its value. The bounds go to the platform window, which hands them to the window
     /// system; a layout without a maximum leaves the window's own maximum in place. Returns the
-    /// size the window must take when it is outside the bounds (
-    /// `:4073-4076`); the same rule as `set_geometry` (`SizeLimits::bound_size`), so a window this
+    /// size the window must take when it is outside the bounds,
+    /// using the same rule as `set_geometry` (`SizeLimits::bound_size`), so a window this
     /// returns is not changed again by the `set_geometry` that applies it.
     fn sync_top_level_minimum(&mut self) -> Option<Size> {
         let root = std::rc::Rc::clone(&self.root_widget);

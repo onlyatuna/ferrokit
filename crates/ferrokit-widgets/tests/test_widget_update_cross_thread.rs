@@ -3,7 +3,7 @@
 //!
 //! Qt reference:
 //! -: `QWidget::update` posts `UpdateRequest` via
-//!   `QCoreApplication::postEvent`, which posts to the receiver's thread (`d->threadData`).
+//!   `QCoreApplication::postEvent`, which posts to the receiver's thread (the receiver's thread).
 //! - A `QWidget` is not reentrant: another thread does not call `update()` on it but posts the
 //!   request (`QCoreApplication::postEvent`). In ferrokit a widget is `!Sync`, so another thread
 //!   cannot call `Widget::update` at all; it posts an `UpdateRequest` with `post_event_to_thread`.

@@ -26,7 +26,7 @@ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_ESCAPE, VK_RIGHT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_KEYDOWN};
 
-/// `SUBMENU_OVERLAP` (menu.rs:35).
+/// `SUBMENU_OVERLAP` .
 const SUBMENU_OVERLAP: i32 = 2;
 /// Logical columns at the parent's left edge that the open submenu may cover; not compared.
 const MARGIN: i32 = 8;

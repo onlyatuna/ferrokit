@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `QWindowsCursor::size` and `screenCursorSize` (:162-179).
+//! the Windows cursor size query and `screenCursorSize`.
 //! Expected values are worked out by hand from that source with `SM_CXCURSOR` = 32 (the Windows
 //! default), i.e. `baseSize` = 16, not by running the port.
 
@@ -35,7 +35,7 @@ fn a_screen_with_another_dpi_rescales_the_primary_cursor_width() {
 
 #[test]
 fn the_platform_default_is_sixteen_by_sixteen() {
-    // QPlatformCursor::size.
+    // platform cursor size.
     assert_eq!(GenericCursor::new().size(1.0, 1.0), (16, 16));
     assert_eq!(GenericCursor::new().size(2.0, 1.0), (16, 16));
 }

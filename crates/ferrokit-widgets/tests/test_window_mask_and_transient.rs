@@ -3,7 +3,7 @@
 //! that have a parent (`QWidget(parent, Qt::Tool | ...)`, `QWindow::setTransientParent`).
 //!
 //! The windows are a fake platform that records what the widget layer hands the platform window:
-//! the window region (`QPlatformWindow::setMask`) and the owner (`updateTransientParent`).
+//! the window region (platform window mask) and the owner (`updateTransientParent`).
 
 use ferrokit_core::event::{Event, EventKind};
 use ferrokit_core::object::QObject;

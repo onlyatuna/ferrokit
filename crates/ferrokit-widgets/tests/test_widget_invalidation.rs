@@ -247,7 +247,7 @@ fn set_visible_on_every_widget_type_requests_a_parent_layout_only_when_it_change
     }
 }
 
-/// `QWidgetPrivate::update` returns for a widget that is not visible, which includes one whose
+/// widget update returns for a widget that is not visible, which includes one whose
 /// parent is hidden: nothing is marked for repaint. Every widget type
 /// is checked under a hidden parent, and once the parent is shown again `update` repaints.
 #[test]

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native size limits of a real Win32 window: what `WM_GETMINMAXINFO` reports for the logical
-//! limits a `NativeWindow` carries, and what Windows does with them (`QWindowsGeometryHint`,
+//! limits a `NativeWindow` carries, and what Windows does with them (Win32 geometry hints,
 //! ).
 //!
 //! These tests use real `HWND`s and the real window procedure (`SendMessageW`, `SetWindowPos`).
@@ -281,7 +281,7 @@ fn a_changed_minimum_is_seen_by_the_next_query() {
 /// The limits are in window-rectangle units and carry no frame margins, which holds because the
 /// window's client area is its whole rectangle once the window has been sized (`WM_NCCALCSIZE`
 /// keeps the proposed rectangle). If this ever fails, `WM_GETMINMAXINFO` has to add the frame like
-/// `QWindowsGeometryHint::frameSizeConstraints`.
+/// Win32 frame size constraints.
 #[test]
 fn a_sized_window_has_no_non_client_area() {
     for context in [AWARE, UNAWARE] {

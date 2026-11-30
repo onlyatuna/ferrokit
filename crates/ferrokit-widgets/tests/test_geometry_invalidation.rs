@@ -2,8 +2,8 @@
 //! Moving or resizing a child must repaint its old footprint in the parent, and a child's paint
 //! must stay inside its own geometry.
 //!
-//! Qt: `QWidgetPrivate::setGeometry_sys` calls `moveRect` (:7380) or
-//! `invalidateBackingStore_resizeHelper` (:7382) on the old rect of a visible widget, so the parent
+//! Qt: widget geometry assignment calls `moveRect` or
+//! `invalidateBackingStore_resizeHelper` on the old rect of a visible widget, so the parent
 //! repaints the vacated area.
 //! Dirty regions accumulate: a later `update()` adds to the pending one instead of replacing it.
 //! `QWidget::paintEvent` output is clipped to the widget's own rect.

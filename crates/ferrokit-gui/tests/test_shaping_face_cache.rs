@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The HarfBuzz face of a font engine is built once and reused for every string it shapes.
 //!
-//! Qt keeps the `hb_face_t` on the `QFontEngine` (`hb_qt_face_get_for_engine`,
+//! Qt keeps the `hb_face_t` on the the font engine (HarfBuzz face lookup,
 //! ) and the `hb_font_t` likewise (709), so shaping a
 //! string does not parse the font's GSUB/GPOS tables again.
 
