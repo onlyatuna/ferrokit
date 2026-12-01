@@ -349,6 +349,5 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: crates/ferrokit-model/Cargo.toml
-          command: check
+          command: check licenses
           arguments: --locked
-          command-arguments: --config deny.toml licenses
