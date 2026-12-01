@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Line break opportunities of a text, as `QTextEngine` takes them from `QUnicodeTools`
-//! (UAX #14).
+//! Line break opportunities of a text following the Unicode Line Breaking Algorithm (UAX #14).
 
 use unicode_linebreak::{BreakClass, BreakOpportunity, break_property, linebreaks};
 

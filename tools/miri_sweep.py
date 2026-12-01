@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Run test targets under Miri and report one result per test, on the host or on a cross target.
 
 A test that hits undefined behavior, or an operation Miri cannot run, stops the whole Miri run, so

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Run every ferrokit workspace test target on its own, with a time limit per target.
 
 `cargo test` stops the whole run when one test binary hangs. This builds all test targets once

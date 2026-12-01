@@ -54,7 +54,7 @@ flowchart TD
 | **Screen / DPI** | `Win32Screen` (`EnumDisplayMonitors`, per-monitor DPI) | `CocoaScreen` (`NSScreen`) | `X11Screen` (XRandR + `_NET_WORKAREA`) | `WaylandScreen` (`wl_output`) | `GenericScreen` (`1920x1080`) |
 | **Clipboard** | `Win32Clipboard` | `CocoaClipboard` (`NSPasteboard`) | `X11Clipboard` (`CLIPBOARD` selection thread) | `GenericClipboard` | `GenericClipboard` |
 | **Tray & Menu** | Win32 `Shell_NotifyIconW` + `HMENU` | `CocoaStatusItem` + `CocoaMenu` (`objc2 0.6`) | D-Bus `StatusNotifierItem` (`dbus_connection.rs`) + `DBusMenu` | D-Bus `StatusNotifierItem` + `DBusMenu` | `GenericTrayIcon` |
-| **Dialogs** | `tinyfiledialogs` (mutex-serialized) | `CocoaDialogs` (`NSOpenPanel`/`NSAlert`) | `tinyfiledialogs` (mutex-serialized) | `tinyfiledialogs` (mutex-serialized) | — |
+| **Dialogs** | Win32 `MessageBoxW` + COM `IFileOpenDialog`/`IFileSaveDialog` (`dialogs/win32.rs`) | `CocoaDialogs` (`NSOpenPanel`/`NSAlert`) | `zenity` / `kdialog` (`dialogs/unix.rs`) | `zenity` / `kdialog` (`dialogs/unix.rs`) | — |
 
 ## 5. Verification Pyramid
 
