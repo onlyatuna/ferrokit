@@ -833,7 +833,7 @@ fn test_cursor_up_down_keep_x_in_an_unwrapped_document_as_in_qt() {
 }
 
 /// The x that `Up` and `Down` keep goes with a cloned cursor, survives a zero-count move and is
-/// forgotten by every other move (`QTextCursorPrivate::x`).
+/// forgotten by every other move (the saved anchor x coordinate).
 #[test]
 fn test_cursor_sticky_x_without_wrapping() {
     let doc = oracle_document("bbbbbb\n  ab\nbbbbbbbb\nbbbbbb");
@@ -950,7 +950,7 @@ fn test_cursor_sticky_x_across_wrapped_lines_and_an_empty_block_as_in_qt() {
 }
 
 /// `set_position` forgets the saved x even when it puts the cursor where it already is
-/// (`QTextCursor::setPosition` resets `QTextCursorPrivate::x`). PySide6 6.11.2, oracle font: from
+/// (`QTextCursor::setPosition` resets the saved anchor x coordinate). PySide6 6.11.2, oracle font: from
 /// 5, `Down` gives 11; then `setPosition(11)` and `Down` gives 15 (17 without it), `Up` gives 3
 /// (5 without it), wrapped or not.
 #[test]

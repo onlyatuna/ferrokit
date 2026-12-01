@@ -21,7 +21,7 @@
 //! shortly after the cursor leaves.
 //!
 //! The 700 ms / 2 s / 300 ms / 10 s timers are the Qt tool tip protocol, not application debounce.
-//! Application state is per thread, like `QApplicationPrivate`.
+//! Application state is per thread.
 use ferrokit_gui::text::might_be_rich_text;
 
 use crate::label::Label;
@@ -43,7 +43,7 @@ pub const WAKE_UP_DELAY_MS: u64 = 700;
 pub const FALL_ASLEEP_DELAY_MS: u64 = 2000;
 /// The wake-up delay while the fall-asleep timer still runs.
 pub const QUICK_WAKE_UP_DELAY_MS: u64 = 20;
-/// `QTipLabel::hideTip` waits this long before hiding.
+/// Delay before hiding a visible tool tip after leave or expiry.
 pub const HIDE_DELAY_MS: u64 = 300;
 /// `platform backend` default, 16x16. The tip itself uses
 /// [`cursor_size`]; this is the Qt value the hand-derived `place_tip` tests are written against.
@@ -65,9 +65,9 @@ pub fn cursor_size(screen_dpr: f64, primary_dpr: f64) -> Size {
     )
 }
 
-/// `QTipLabel::restartExpireTimer`: how long a tip stays, in ms. `msec > 0`
+/// How long a tip stays visible, in ms. `msec > 0`
 /// is the caller's duration; otherwise `10000 + 40 * max(0, length - 100)`, the length being the
-/// text's UTF-16 length like `QString::size`.
+/// text's UTF-16 length.
 pub fn expire_time_ms(text: &str, msec: i32) -> u64 {
     if msec > 0 {
         return msec as u64;
@@ -76,7 +76,7 @@ pub fn expire_time_ms(text: &str, msec: i32) -> u64 {
     10_000 + 40 * (length - 100).max(0) as u64
 }
 
-/// `QTipLabel::placeTip`: where the top-left corner of a tip of `tip_size`
+/// Computes where the top-left corner of a tip of `tip_size`
 /// goes for a cursor at the global position `pos` on a screen covering `screen`.
 ///
 /// The tip sits right of and below the cursor (`2`, cursor height; beside the cursor when the
@@ -113,8 +113,8 @@ pub fn place_tip(pos: Point, tip_size: Size, cursor_size: Size, screen: Rect) ->
     p
 }
 
-/// The screen a tip for `pos` is placed on: the one containing the point, else the primary one
-/// (`QTipLabel::getTipScreen`); with its device pixel ratio.
+/// The screen a tip for `pos` is placed on: the one containing the point, else the primary one,
+/// with its device pixel ratio.
 fn tip_screen(pos: Point) -> (Rect, f64) {
     let platform = ferrokit_platform::integration::platform();
     let screens = platform.screens();
@@ -128,17 +128,17 @@ fn tip_screen(pos: Point) -> (Rect, f64) {
         })
 }
 
-/// `QTipLabel::instance`: the window that shows the current tip.
+/// The window that shows the current tool tip.
 struct Tip {
     window: Box<Window>,
     label: WidgetRef,
-    /// The widget the tip was shown for (`QTipLabel::widget`).
+    /// The widget the tip was shown for.
     widget: Option<ObjectId>,
     text: String,
     rect: Option<Rect>,
 }
 
-/// `QApplicationPrivate`'s tool tip state, and `QTipLabel`'s timers.
+/// Per-thread tool tip state and timers.
 struct Controller {
     tool_tip_widget: RefCell<Option<WidgetWeak>>,
     tool_tip_pos: Cell<Point>,
@@ -226,16 +226,16 @@ pub(crate) fn mouse_moved(target: &WidgetRef, pos: Point, global_pos: Point) {
     });
 }
 
-/// `QEvent::Leave` ( and `QTipLabel::eventFilter`): the
-/// pending wake-up is cancelled and a visible tip is hidden after [`HIDE_DELAY_MS`].
+/// Handles a `Leave` event: the pending wake-up is cancelled and a visible tip is hidden after
+/// [`HIDE_DELAY_MS`].
 pub(crate) fn leave() {
     CONTROLLER.with(|c| stop_timer(&c.wake_up));
     hide_tip();
 }
 
-/// Events after which a tip goes away at once and tool tips fall asleep (
-/// 2622-2637, `QTipLabel::eventFilter`): wheel, focus changes and mouse
-/// buttons; key events too, which end the fall-asleep state but hide a tip only on macOS.
+/// Events after which a tip goes away at once and tool tips fall asleep:
+/// wheel, focus changes and mouse buttons; key events too, which end the fall-asleep state but
+/// hide a tip only on macOS.
 pub(crate) fn user_input(kind: &EventKind) {
     let hides_tip = match kind {
         EventKind::Wheel { .. }
@@ -421,7 +421,7 @@ impl Drop for PlacingGuard {
     }
 }
 
-/// `QTipLabel::hideTipImmediately`: the tip goes away now.
+/// Immediately hides the active tool tip and stops pending hide/expire timers.
 fn hide_tip_immediately() {
     CONTROLLER.with(|c| {
         stop_timer(&c.hide);
@@ -562,7 +562,7 @@ fn new_tip_label(text: &str) -> Label {
     label.set_color(palette.color(ColorGroup::Inactive, ColorRole::ToolTipText));
     label.set_font(ToolTip::font());
     label.set_type_name("QToolTip");
-    // `QTipLabel` margin: `1 + PM_ToolTipLabelFrameWidth`. Windows gives 2.
+    // Tool tip label margin: `1 + PM_ToolTipLabelFrameWidth` (2 px on Windows).
     label.set_margin(2);
     label
 }
@@ -741,7 +741,7 @@ impl ToolTip {
         })
     }
 
-    /// Where the visible tip is, in global logical coordinates (`QTipLabel::geometry`).
+    /// Where the visible tip is, in global logical coordinates.
     pub fn geometry() -> Option<Rect> {
         CONTROLLER.with(|c| {
             let slot = c.tip.try_borrow().ok()?;
@@ -751,8 +751,8 @@ impl ToolTip {
         })
     }
 
-    /// Shows or moves the tip: `reuseTip` + `placeTip` (296-370) for a tip
-    /// that is up, `QTipLabel`'s constructor and `showNormal` for a new one.
+    /// Shows or moves the tip: reuses and repositions an existing visible tip, or constructs and
+    /// shows a new tip window.
     fn place(
         pos: Point,
         text: &str,
@@ -808,20 +808,20 @@ impl ToolTip {
                 .as_any_mut()
                 .downcast_mut::<Label>()
                 .expect("the tip's root widget is a Label");
-            // `QTipLabel::updateSize`: rich text word-wraps.
+            // Rich text word-wraps.
             let rich = might_be_rich_text(text);
             label.set_rich(rich);
             label.set_word_wrap(rich);
             label.set_text(text);
             let mut size = label.size_hint();
-            // : a plain tip wider than the screen wraps to it.
+            // A plain tip wider than the screen wraps to the screen width.
             if !label.word_wrap() && size.width > screen.width {
                 label.set_word_wrap(true);
                 size = label.size_hint();
             }
             size
         };
-        // `QTipLabel::updateSize` adds one pixel of width.
+        // Tool tip size adds one pixel of width.
         let size = Size::new(size.width + 1, size.height);
         let primary_dpr = ferrokit_platform::integration::platform()
             .primary_screen()

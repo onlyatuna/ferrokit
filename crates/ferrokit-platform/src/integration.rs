@@ -676,8 +676,7 @@ pub fn platform() -> Arc<dyn PlatformIntegration> {
     let integration = Arc::clone(writer.get_or_insert(default_integration));
     drop(writer);
     if installed_here {
-        // `QGuiApplicationPrivate` hands the platform theme to `QStyleHints` once the platform
-        // plugin is up.
+        // Hand the platform theme to `StyleHints` once the platform integration is up.
         crate::theme::install_style_hints_theme(integration.theme());
     }
     integration

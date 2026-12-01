@@ -168,7 +168,7 @@ fn replacing_the_icon_leaves_a_caller_owned_icon_alone() {
 
 #[test]
 fn a_middle_button_release_is_a_middle_click() {
-    // `QWindowsSystemTrayIcon::winEvent`: `WM_MBUTTONUP` -> `activated(MiddleClick)`.
+    // Win32 tray message handling: `WM_MBUTTONUP` -> `activated(MiddleClick)`.
     let tray = TrayIcon::from_icon("t", &icon()).expect("tray");
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&seen);
@@ -317,7 +317,7 @@ fn icon_of_sizes(sizes: &[u32]) -> ferrokit_gui::image::Icon {
 
 #[test]
 fn an_icon_is_shown_at_the_size_of_a_small_icon() {
-    // `QWindowsSystemTrayIcon::createIcon`: `QIcon::actualSize(SM_CXSMICON x SM_CYSMICON)`.
+    // Win32 tray icon creation: `QIcon::actualSize(SM_CXSMICON x SM_CYSMICON)`.
     // PySide6 (no high DPI scaling): images of 16 and 64 px give the requested size, an image
     // of 16 px never more than 16 and images of 16 and 32 px never more than 32.
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
@@ -335,7 +335,7 @@ fn an_icon_is_shown_at_the_size_of_a_small_icon() {
 
 #[test]
 fn a_new_taskbar_builds_the_icon_again_from_the_kept_icon() {
-    // `QWindowsSystemTrayIcon::winEvent` on `TaskbarCreated`: `updateIcon(oldIcon)` makes a new
+    // Win32 tray message handling on `TaskbarCreated`: `updateIcon(oldIcon)` makes a new
     // `HICON` (the size of a small icon may have changed with the DPI), then `NIM_ADD`.
     use windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW;
     let name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
@@ -369,7 +369,7 @@ fn a_new_taskbar_builds_the_icon_again_from_the_kept_icon() {
 
 #[test]
 fn the_tray_window_lets_taskbar_created_through_the_message_filter() {
-    // `QWindowsSystemTrayIcon::ensureInstalled`: `ChangeWindowMessageFilterEx(hwnd, TaskbarCreated,
+    // Win32 tray installation: `ChangeWindowMessageFilterEx(hwnd, TaskbarCreated,
     // MSGFLT_ALLOW)`, so a tray in an elevated process still hears the restarted Explorer. Asking
     // again reports whether the message was already allowed for this window.
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -434,7 +434,7 @@ fn shell_has_entry(hwnd: HWND) -> bool {
     unsafe { Shell_NotifyIconGetRect(&id, &mut rect) == 0 }
 }
 
-/// `QWindowsSystemTrayIcon::init` sets `m_visible` before it adds the icon and ignores a failed
+/// Win32 tray initialization sets `m_visible` before it adds the icon and ignores a failed
 /// add, and its `TaskbarCreated` branch sends `NIM_ADD` for any icon that is installed;
 /// `cleanup` (hide) removes the icon from that handling. So an add that the shell refused is
 /// made good when the taskbar comes back, and a hidden icon is not brought back.

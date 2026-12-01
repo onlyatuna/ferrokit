@@ -109,7 +109,7 @@ fn lay_out(layout: Box<dyn Layout>, width: i32, height: i32) -> WidgetRef {
 }
 
 // Qt: QBoxLayout::setupGeom vertical branch sums child maxima and takes the
-// cross-axis max (:324-325); maximumSize is that max bounded by QLAYOUTSIZE_MAX (:612-621).
+// cross-axis max; maximumSize is that max bounded by QLAYOUTSIZE_MAX.
 // Fixed children have max = hint.
 #[test]
 fn nested_vertical_box_max_is_sum_of_heights_and_max_of_widths() {

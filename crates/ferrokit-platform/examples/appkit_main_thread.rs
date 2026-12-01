@@ -805,7 +805,7 @@ mod checks {
 
     fn window_geometry(t: &mut Recorder) {
         // Qt maps its top-left geometry to Cocoa's bottom-left screen coordinates with
-        // QCocoaScreen::mapToNative.
+        // macOS screen coordinate mapping.
         let height = primary_screen_height();
         t.info(&format!("primary screen height {height}"));
         let expect_frame = |t: &mut Recorder, w: Id, g: Rect, what: &str| {
@@ -847,7 +847,7 @@ mod checks {
     }
 
     fn window_level(t: &mut Recorder) {
-        // Qt: QCocoaWindow::windowLevel.
+        // Qt: macOS window level.
         let cases = [
             (WindowFlags::NORMAL, 0, "NORMAL: NSNormalWindowLevel"),
             (WindowFlags::TOOL, 3, "TOOL: NSFloatingWindowLevel"),
@@ -938,7 +938,7 @@ mod checks {
     }
 
     fn window_key_status(t: &mut Recorder) {
-        // QGuiApplication creates the platform integration (QCocoaIntegration) with itself.
+        // QGuiApplication creates the platform integration (the Cocoa platform integration) with itself.
         let _integration = ferrokit_platform::platform();
         let geometry = Rect::new(120, 120, 160, 80);
         let normal = window("n", geometry, WindowFlags::NORMAL);
@@ -967,7 +967,7 @@ mod checks {
         app_state(t);
     }
 
-    /// Qt's `QCocoaIntegration` constructor calls `qt_mac_transformProccessToForegroundApplication`
+    /// Qt's `the Cocoa platform integration` constructor calls foreground application transform
     ///, which sets `NSApplicationActivationPolicyRegular` unless
     /// the Info.plist sets `LSUIElement` or `LSBackgroundOnly`. This
     /// executable has no Info.plist.
@@ -1017,7 +1017,7 @@ mod checks {
             win.start_system_move(),
             pressed == 1,
         );
-        // Qt: QCocoaWindow has no startSystemResize; QPlatformWindow's returns false
+        // Qt: macOS windows have no startSystemResize; the default returns false
         //.
         t.eq(
             "start_system_resize(RIGHT)",
@@ -1052,7 +1052,7 @@ mod checks {
             WindowFlags::NORMAL,
         );
         let content: Id = send(win.ns_window(), "contentView");
-        // Qt: FerrokitNSView -isFlipped returns YES, and every QCocoaWindow's
+        // Qt: FerrokitNSView -isFlipped returns YES, and every each Cocoa window's
         // view is a FerrokitNSView.
         t.info(&format!(
             "content view class responds as NSView: {}",
@@ -1234,7 +1234,7 @@ mod checks {
         let (win, layer) = presented_window(1.0);
         let content: Id = send(win.ns_window(), "contentView");
         // Qt: FerrokitNSView is layer-backed and the backing store sets the
-        // content layer's contents (QCocoaWindow::contentLayer,
+        // content layer's contents (Cocoa content layer,
         // ).
         t.expect(yes(content, "wantsLayer"), "[contentView wantsLayer]");
         t.expect(!layer.is_nil(), "the content view has a layer");
@@ -1384,7 +1384,7 @@ mod checks {
     }
 
     fn window_present_opacity(t: &mut Recorder) {
-        // Qt has one opacity knob: QCocoaWindow::setOpacity sets [NSWindow alphaValue]
+        // Qt has one opacity knob: Cocoa window opacity sets [NSWindow alphaValue]
         // and never touches the layer. The usual call sequence is
         // set_opacity(v) then present(_, v) (PlatformWindow::present_region), so the frame
         // must be composited at v exactly once: alphaValue = v and [layer opacity] = 1.

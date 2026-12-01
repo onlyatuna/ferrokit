@@ -210,7 +210,7 @@ fn set_tool_tip_on_a_pointer_registered_widget_goes_through_filters_then_event()
 }
 
 /// A filter that consumes `ToolTipChange` keeps `event()` from seeing it; the text is stored all
-/// the same (`d->toolTip` is assigned before the event is sent).
+/// the same (the `tool_tip` property is assigned before the event is sent).
 #[test]
 fn a_consuming_filter_hides_tool_tip_change_from_the_widget_but_not_the_text() {
     let log: Log = Arc::default();

@@ -83,9 +83,9 @@ pub(super) fn fallback_list_key(
     }
 }
 
-/// `fallbacksForFamily(family, style, hint, script)` of Qt's DirectWrite font database as
-/// `QFontDatabasePrivate` filters it: the emoji family for the emoji script, the family of the
-/// style hint, `extraTryFontsForFamily` (the user's language's families that exist, unless the
+/// Fallback family list for `(family, style, hint, script)` on Windows DirectWrite:
+/// the emoji family for the emoji script, the family of the
+/// style hint, locale extra fallback families (unless the
 /// family is a symbol font, then the emoji and symbol families), then every family that supports
 /// the script's writing system. Entries that are not families of the database are dropped; repeats
 /// stay. Built once per key and kept by the catalog (font database matching); the

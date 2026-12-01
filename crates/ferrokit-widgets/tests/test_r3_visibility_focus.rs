@@ -282,7 +282,7 @@ fn stacked_widget_insert_and_remove_follow_the_layout() {
     );
 }
 
-/// `QWidgetPrivate::hide_helper` moves the focus on when the focus widget, or an ancestor of it,
+/// widget hide moves the focus on when the focus widget, or an ancestor of it,
 /// is hidden.
 fn focus_tree() -> (
     WidgetRef,
@@ -778,7 +778,7 @@ const ACTIVATION: [&str; 5] = [
 ];
 
 /// Choosing an item of a sub-menu hides the chain deepest first and then triggers the action
-/// (`QMenuPrivate::activateAction`: `hideUpToMenuBar`, then `activate`), all with no menu borrowed.
+/// (menu action activation: `hideUpToMenuBar`, then `activate`), all with no menu borrowed.
 #[test]
 fn activating_a_submenu_item_hides_the_chain_then_triggers_with_the_menus_free() {
     let (top, sub, log) = open_chain();

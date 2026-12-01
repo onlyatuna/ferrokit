@@ -4,7 +4,7 @@
 //!
 //! - A hidden widget whose size policy retains its size keeps its layout slot and its spacing.
 //! - Under `RightToLeft` a box or grid mirrors its cells: `QBoxLayout::setGeometry`
-//!   and `QGridLayoutPrivate::distribute`.
+//!   and `grid layout::distribute`.
 //! - Explicit horizontal alignment flips unless `AlignAbsolute` is set
 //!   (`QStyle::visualAlignment`, `QWidgetItem::setGeometry`). An item with no horizontal flag
 //!   gets `AlignLeft` first, so it also flips to the right under RTL.

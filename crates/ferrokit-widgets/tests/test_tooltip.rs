@@ -7,7 +7,7 @@
 //! 1710-1740, 2940-2962). `QWidget::event` shows the widget's own `toolTip` (
 //! 9381-9386). An accepted tip starts a 2 s fall-asleep timer during which the next wake-up takes
 //! 20 ms. User input and `Leave` cancel. The tip's position is
-//! `QTipLabel::placeTip` and its lifetime `10000 + 40 * max(0, len - 100)`
+//! `place_tip` and its lifetime `10000 + 40 * max(0, len - 100)`
 //!.
 //!
 //! Real `ferrokit_widgets::Window`s, real HWNDs, real timers and the event loop's message pump. The

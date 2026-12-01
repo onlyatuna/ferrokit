@@ -688,8 +688,8 @@ impl Application {
         *ferrokit_core::poison::write_unpoisoned(&GLOBAL_START_DRAG_DISTANCE) = 10;
         *ferrokit_core::poison::write_unpoisoned(&GLOBAL_START_DRAG_TIME_MS) = 500;
         *ferrokit_core::poison::write_unpoisoned(&GLOBAL_STYLESHEET) = None;
-        // The native override (`QWindowsCursor::m_overrideCursor` / `m_overriddenCursor`) lives
-        // in the platform, so clearing the stack alone would leave it behind.
+        // The native override cursor lives in the platform, so clearing the stack alone would leave
+        // it behind.
         let had_override =
             OVERRIDE_CURSORS.with(|s| !std::mem::take(&mut *s.borrow_mut()).is_empty());
         if had_override {

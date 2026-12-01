@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `Qt::mightBeRichText`, the detection `QLabel` uses for `AutoText`
-//! and `QTipLabel` uses to decide word wrap.
+//! and the tool tip label uses to decide word wrap.
 
 use ferrokit_gui::text::might_be_rich_text;
 

@@ -24,7 +24,7 @@
 //!
 //! Qt: `QCoreApplication` gets `QEventDispatcherUNIX` on Darwin; `QGuiApplication` takes its
 //! dispatcher from the platform plugin
-//!, `QCocoaEventDispatcher` on macOS.
+//!, the Cocoa event dispatcher on macOS.
 //!
 //! Usage: cargo run -p ferrokit-gui --example main_thread_entry   (macOS only)
 

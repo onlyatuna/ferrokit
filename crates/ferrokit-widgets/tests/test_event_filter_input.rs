@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Input events reach the object filters and the application filters before the widget, in Qt's
-//! order (`QCoreApplicationPrivate::sendThroughApplicationEventFilters`, then
+//! order (application-level event filtering, then
 //! `sendThroughObjectEventFilters`, last installed first; ).
 //! Covered: Wheel, ContextMenu, KeyPress, MouseMove, MouseButtonPress, Enter/Leave, a consuming
 //! filter, and `WA_UnderMouse` being set between the application and the object filters
@@ -287,7 +287,7 @@ fn an_application_filter_that_consumes_enter_keeps_under_mouse_unset() {
     );
     CoreApplication::remove_event_filter(app_id);
 
-    // `QApplicationPrivate::notify_helper` returns after the application filters, before it
+    // application event notification returns after the application filters, before it
     // toggles WA_UnderMouse.
     assert!(!child.borrow().under_mouse());
 }

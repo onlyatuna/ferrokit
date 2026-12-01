@@ -379,7 +379,7 @@ fn g10_4d_draw_pixmap_is_nearest_without_smooth_pixmap_transform() {
 
 // An aliased cosmetic line with a non-flat cap covers both end pixels. Qt's default
 // pen is SquareCap; cosmetic line stroker adds caps unless FlatCap
-// (CapBegin|CapEnd at:356). PySide6 6.11.2 probe, 1px black on
+// (CapBegin|CapEnd at endpoints). PySide6 6.11.2 probe, 1px black on
 // white, Antialiasing off, same result for Square and Round: H (8,36)-(258,36) is black at
 // x=8 and x=258 and white at x=7 and x=259; V (36,8)-(36,258) and D (8,8)-(258,158) likewise.
 // FlatCap: the far end pixel (258) stays white.

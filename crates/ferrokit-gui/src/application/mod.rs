@@ -69,7 +69,7 @@ pub enum MotionPreference {
     /// No preference: animations play.
     NoPreference,
     /// The user asked for less motion (on Windows: client area animations are off,
-    /// `SPI_GETCLIENTAREAANIMATION`, `QWindowsTheme::motionPreference`).
+    /// `SPI_GETCLIENTAREAANIMATION`).
     ReducedMotion,
 }
 

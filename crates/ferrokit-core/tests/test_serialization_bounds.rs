@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Width and range rules of the text stream and of typed variant extraction.
 //!
-//! Qt references: `QTextStreamPrivate::putStringImpl` pads by the length of the text rather than
+//! Qt references: formatted text stream output pads by the length of the text rather than
 //! its byte size; `QVariant::toInt` of a `LongLong` outside the `int`
 //! range fails (`ok == false`) instead of wrapping.
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Widget events are delivered through the object filters (`QObject::eventFilter`) before
-//! the receiver's `event()`, as `QCoreApplicationPrivate::sendThroughObjectEventFilters` does.
+//! the receiver's `event()`, as object-level event filtering does.
 //! Covered here: `FontChange` (Button::set_font), `StyleChange` (a parent's `setStyleSheet` reaching
 //! a child), `EnabledChange`, and `Paint`
 //! (`QWidget::event(Paint)` runs `paintEvent`,; a consuming filter skips it).

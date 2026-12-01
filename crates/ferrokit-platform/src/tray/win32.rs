@@ -1721,7 +1721,7 @@ mod tests {
         if !tray.supports_messages() {
             return;
         }
-        // `the system tray icon::showMessage` does nothing while the icon is hidden (`d->visible`):
+        // `show_message` does nothing while the tray icon is hidden:
         // no notification, no icon kept.
         assert!(!tray.is_visible());
         tray.show_message(" ", "Hidden", TrayMessageIcon::Information, 1000)

@@ -139,7 +139,7 @@ fn a_fixed_size_that_changes_nothing_does_not_resize() {
 
 #[test]
 fn a_fixed_size_of_no_maximum_unlocks_the_window_without_resizing() {
-    // reads a minimum of `QWIDGETSIZE_MAX` as 0, and:4168 does not resize
+    // reads a minimum of `QWIDGETSIZE_MAX` as 0, and does not resize
     // for `QWIDGETSIZE_MAX` on both axes: the Qt idiom for removing a fixed size.
     let mut win = window(Rect::new(10, 20, 400, 300));
     win.set_fixed_size(200, 150);

@@ -404,9 +404,8 @@ impl Label {
     /// `max-height` is not a hint.
     fn size_for_width(&self, width: Option<i32>) -> Size {
         let style = self.resolved_style();
-        // `if (q->minimumWidth > 0) w = qMax(w, q->minimumWidth)`: with a
-        // minimum width a size hint is a wrap at that width, never the label's own choice (the
-        // tryWidth of `w == -1`), and the width the narrowest-word probe asks for is the minimum.
+        // When an explicit minimum width > 0 is set, a size hint wraps at that width rather than
+        // choosing a wider natural width, and the narrowest-word probe uses that minimum.
         let minimum_width = self
             .minimum_size()
             .width
@@ -424,7 +423,7 @@ impl Label {
         let hextra = box_l + box_r + h_indent;
         let vextra = box_t + box_b + v_indent;
         let (text_w, text_h) = self.text_size(&font, &metrics, hextra, width);
-        // `expandedTo(q->minimumSize())`: the style sheet's `min-*` and the explicit minimum size.
+        // Expand to the combined minimum size (style sheet `min-*` and explicit minimum size).
         let min = self.minimum_size();
         Size::new(
             (text_w.ceil() as i32 + hextra.round() as i32).max(min.width),

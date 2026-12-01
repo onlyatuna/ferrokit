@@ -134,7 +134,7 @@ impl Widget for Probe {
     }
     fn set_window_id(&self, window_id: Option<ObjectId>) {
         self.base.set_window_id(window_id);
-        // Frame::set_window_id propagates to every child (frame.rs:636-639); mirror it so a
+        // Frame::set_window_id propagates to every child ; mirror it so a
         // leaf knows the window it sits in.
         for child in self.base.children() {
             child.borrow().set_window_id(window_id);

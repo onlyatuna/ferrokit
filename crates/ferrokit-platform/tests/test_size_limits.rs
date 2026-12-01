@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Native size limits from logical ones, independent of the platform: `toNativeSizeConstrained`
-//! and the way `QWindowsGeometryHint::applyToMinMaxInfo`
-//! (:1238-1262) chooses which `MINMAXINFO` fields to write. Pure functions: this is not a test of
+//! and the way Win32 `MINMAXINFO` constraint calculation
+//! chooses which `MINMAXINFO` fields to write. Pure functions: this is not a test of
 //! any window system.
 
 use ferrokit_platform::size_limits::{
@@ -153,7 +153,7 @@ fn a_fixed_size_is_the_same_native_size_as_minimum_and_maximum() {
 
 #[test]
 fn fixed_axes_need_a_minimum_that_is_not_empty_and_equal_to_the_maximum() {
-    // `QWindowsWindow::handleNonClientHitTest`.
+    // Win32 non-client hit testing.
     assert_eq!(limits((400, 300), (400, 300)).fixed_axes(), (true, true));
     assert_eq!(limits((400, 300), (400, 900)).fixed_axes(), (true, false));
     assert_eq!(limits((400, 300), (900, 300)).fixed_axes(), (false, true));
@@ -177,7 +177,7 @@ fn a_stored_limit_is_kept_between_zero_and_no_maximum() {
 
 #[test]
 fn a_requested_size_is_bounded_per_axis_and_the_minimum_wins() {
-    // `QWidgetPrivate::setGeometry_sys`: `qMin` with the maximum, then
+    // widget geometry assignment: `qMin` with the maximum, then
     // `qMax` with the minimum.
     let l = limits((100, 80), (300, 200));
     assert_eq!(l.bound_size(50, 30), (100, 80));

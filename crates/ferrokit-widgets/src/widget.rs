@@ -891,10 +891,10 @@ pub trait Widget: QObject + 'static {
         self.widget_base().mask()
     }
 
-    /// the widget: only the parts of the widget
+    /// Sets the widget mask: only the parts of the widget
     /// inside `region` are visible, receive mouse events and are painted. An empty region
     /// removes the mask. On a window's root widget the mask is a real window region
-    /// (`QWindow::setMask`, `QWindowsWindow::setMask`: `SetWindowRgn` on Windows), and the content
+    /// (`SetWindowRgn` on Windows), and the content
     /// outside it is not painted. `region` is in device-independent pixels.
     fn set_mask(&self, region: &Region) {
         self.widget_base().set_mask(region);
@@ -1586,10 +1586,8 @@ impl WidgetBase {
     }
 
     /// Repaints the vacated footprint `old` (parent coordinates) of a visible widget that moved or
-    /// resized: the parent's dirty region gets it. widget internals
-    /// calls `moveRect` (7380) or `invalidateBackingStore_resizeHelper`
-    /// (:7382) on the old position; `moveRect` subtracts the new rect from the parent's region
-    /// . Only the parent is invalidated. A parent that is
+    /// resized: adds `old` to the parent's dirty region (subtracting the new rect when moved).
+    /// Only the parent is invalidated. A parent that is
     /// mutably borrowed on the current stack is skipped; its own layout or update pass repaints it.
     pub fn invalidate_vacated_rect(&self, old: Rect) {
         if old.is_empty() || !self.is_visible_in_tree() {
