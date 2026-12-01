@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Decide which crates' Miri shards a CI run needs, and print the shard matrix.
 
 Usage: miri_scope.py --event EVENT [--labels-json '["miri"]'] < changed_files.txt

@@ -471,8 +471,7 @@ impl Font {
         self.features.clear();
     }
 
-    /// Whether pair kerning is on: Qt's default, unless `kern` was set to 0
-    /// (`QTextEngine::shapeTextWithHarfbuzzNG` lets an explicit `kern` win over `kerning()`).
+    /// Whether pair kerning is on: enabled by default, unless an explicit `kern` feature is set to 0.
     pub(crate) fn kerning_enabled(&self) -> bool {
         self.features
             .get(&FontTag::KERN)

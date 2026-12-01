@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Unattended fuzz campaign over the `fuzz/` harnesses (cargo-fuzz, libFuzzer). Not part of CI.
 
 For every target it runs libFuzzer for a time budget on several forked workers that keep going

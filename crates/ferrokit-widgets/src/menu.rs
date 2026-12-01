@@ -47,9 +47,8 @@ fn native_style() -> ferrokit_platform::NativeStyle {
 /// before the text (stylesheet resolution, `CT_MenuItem`), and draws the text this
 /// far from the item's padding edge (`drawControl`, `CE_MenuItem`: `textRectOffset`).
 ///
-/// `windows11` 16 (`QWindows11Style::pixelMetric`), `Fusion` 14 (`QFusionStyle::pixelMetric`),
-/// `windowsvista` 13 (the theme's check box size at 96 dpi, queried from uxtheme by Qt),
-/// `macos` 18 + 1 (`CheckBoxWidth` + 1 in, the default control size).
+/// `windows11` 16, `Fusion` 14, `windowsvista` 13 (theme check box size at 96 dpi),
+/// `macos` 19 (default control check box width + 1).
 /// All but `macos` were confirmed against PySide6's menu widths.
 fn check_indicator() -> i32 {
     use ferrokit_platform::NativeStyle;
@@ -2522,9 +2521,9 @@ impl Widget for Menu {
     }
 }
 
-/// The base style's `PE_IndicatorMenuCheckMark`: `QCommonStyle`'s 7 px check built from 1 px wide,
-/// 2 px long vertical strokes, centred in `rect` and shifted 1 px right. `QWindows11Style` leaves
-/// its painter anti-aliased (square caps, so each stroke is 3 rows tall and straddles two
+/// The base style's `PE_IndicatorMenuCheckMark`: a 7 px check built from 1 px wide,
+/// 2 px long vertical strokes, centred in `rect` and shifted 1 px right. The Windows 11 style
+/// leaves its painter anti-aliased (square caps, so each stroke is 3 rows tall and straddles two
 /// columns); `windowsvista` and `Fusion` draw it with plain pixels (column `x`, rows `y..=y+2`).
 /// `macos` instead draws a Core Text glyph (`kCTFontUIFontMenuItemMark`), which is not
 /// reproduced; this check stands in for it there.
@@ -2566,7 +2565,7 @@ fn paint_common_check_mark(painter: &mut Painter, rect: Rect, color: Color, anti
     }
 }
 
-/// `QMacStyle` `PE_IndicatorArrowRight`: a stroked chevron (round caps and joins, anti-aliased) of
+/// macOS style `PE_IndicatorArrowRight`: a stroked chevron (round caps and joins, anti-aliased) of
 /// half-size `min(w, h) / 2`, the "down" chevron rotated by -90 degrees about the square's centre
 /// shifted by (1, 2) px. Qt strokes it with the palette's text colour.
 fn paint_macos_arrow(painter: &mut Painter, rect: Rect, color: Color) {
@@ -2587,15 +2586,14 @@ fn paint_macos_arrow(painter: &mut Painter, rect: Rect, color: Color) {
     ]);
 }
 
-/// Submenu arrow of a style-sheet-driven menu item, as `QStyleSheetStyle` draws it
-/// (`CE_MenuItem`): without a `::right-arrow` rule it hands the base style a square of half the
-/// row height, centred that far left of the item's right edge, and the base style draws the
-/// arrow, so the result differs by platform style:
-/// - `windows11`: the Fluent chevron glyph (`QWindows11Style`, `PE_IndicatorArrowRight`);
-/// - `windowsvista`: `QCommonStyle`'s pixel triangle;
-/// - `macos`: a stroked chevron (`QMacStyle`, from its source; not run on macOS);
-/// - `Fusion` (Linux, others): `qt_fusion_draw_arrow`'s anti-aliased triangle. Qt tints it with
-///   the palette's `windowText` at alpha 160; without a palette the item colour stands in.
+/// Submenu arrow of a style-sheet-driven menu item (`CE_MenuItem`): without a `::right-arrow`
+/// rule it hands the base style a square of half the row height, centred that far left of the
+/// item's right edge, and the base style draws the arrow, so the result differs by platform style:
+/// - `windows11`: the Fluent chevron glyph (`PE_IndicatorArrowRight`);
+/// - `windowsvista`: the common pixel triangle;
+/// - `macos`: a stroked chevron (not run on macOS);
+/// - `Fusion` (Linux, others): an anti-aliased triangle tinted with the palette's `windowText` at
+///   alpha 160 (or the item colour when no palette is set).
 fn paint_submenu_arrow(painter: &mut Painter, item: Rect, color: Color) {
     use ferrokit_platform::NativeStyle;
 
@@ -2614,7 +2612,7 @@ fn paint_submenu_arrow(painter: &mut Painter, item: Rect, color: Color) {
     }
 }
 
-/// `QWindows11Style`: the `ChevronRightMed` glyph of the icon font, centred in `rect`.
+/// Windows 11 style: the `ChevronRightMed` glyph of the icon font, centred in `rect`.
 fn paint_fluent_chevron(painter: &mut Painter, rect: Rect, color: Color) {
     const CHEVRON_RIGHT_MED: &str = "\u{E974}";
     // `assetFont` is a `QFont(QStringList)` with no size, so it takes the application font's
