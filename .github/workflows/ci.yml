@@ -348,5 +348,7 @@ jobs:
       - name: Check ferrokit-model dependency licenses
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          command: check licenses
-          arguments: --locked --manifest-path crates/ferrokit-model/Cargo.toml --config deny.toml
+          manifest-path: crates/ferrokit-model/Cargo.toml
+          command: check
+          arguments: --locked
+          command-arguments: --config deny.toml licenses
