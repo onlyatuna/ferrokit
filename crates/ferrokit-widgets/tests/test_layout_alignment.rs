@@ -4,7 +4,7 @@
 //! An aligned item is not stretched to fill its cell: on an aligned axis it shrinks to its size
 //! hint and is placed by the flag, its maximum size on that axis is unbounded and it no longer
 //! expands there (`QWidgetItem::setGeometry`, `maximumSize`, `expandingDirections`,
-//!; `qSmartMaxSize`).
+//!; layout maximum-size calculation).
 //!
 //! Reference rectangles were measured with PySide6 (`QGridLayout`, `QHBoxLayout`, `QVBoxLayout`,
 //! `QStackedLayout`, all `Preferred` or `Expanding` items with a fixed size hint and a zero

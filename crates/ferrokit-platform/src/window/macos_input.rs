@@ -1294,6 +1294,7 @@ pub const DRAGGED_PASTEBOARD_TYPES: [&str; 10] = [
     "public.png",
     "public.tiff",
     "public.jpeg",
+    // Kept solely for macOS drag-and-drop MIME UTI interoperability.
     "com.trolltech.qt.MimeTypeName",
 ];
 

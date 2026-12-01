@@ -1,10 +1,12 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: (MIT OR Apache-2.0) AND BSD-3-Clause
 //! QEasingCurve easing functions (`QEasingCurve` equivalent).
 //!
 //! Provides 40+ easing curve algorithms matching Qt's `QEasingCurve::Type`
 //! for smooth timeline interpolation, spring dynamics, bounce effects, and custom curves.
 //!
-//! The equations are Robert Penner's Easing Equations (BSD-3-Clause), see NOTICE.
+//! The easing equations are Robert Penner's Easing Equations (`BSD-3-Clause`):
+//! Copyright (c) 2001 Robert Penner. All rights reserved.
+//! See `LICENSES/BSD-3-Clause.txt` and `NOTICE`.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 

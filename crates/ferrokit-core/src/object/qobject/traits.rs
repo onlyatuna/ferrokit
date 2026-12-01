@@ -75,7 +75,7 @@ pub trait QObject: std::any::Any {
     }
 
     /// Searches the children this object owns first, then the ones attached without ownership
-    /// (`set_parent_by_id`): `findChild` covers every child (Qt `qt_qFindChild_helper`), so the
+    /// (`set_parent_by_id`): `findChild` covers every child, so the
     /// order differs from `children()` when both kinds are mixed.
     ///
     /// Calls `visit` with the first child matching type ID and optional name, depth first after
@@ -90,7 +90,7 @@ pub trait QObject: std::any::Any {
         type_id: std::any::TypeId,
         visit: &mut dyn FnMut(&dyn std::any::Any),
     ) -> bool {
-        // 1. Direct children first (qt_qFindChild_helper)
+        // 1. Direct children first
         for child in &self.object_data().owned_children {
             let hit = child.with(|c| {
                 let name_matches = name.is_empty() || c.object_name() == Some(name);
@@ -139,7 +139,7 @@ pub trait QObject: std::any::Any {
 
     /// Queries the ObjectId of a child object matching type ID and optional name.
     fn find_child_id(&self, name: &str, type_id: std::any::TypeId) -> Option<ObjectId> {
-        // 1. Direct children first (qt_qFindChild_helper)
+        // 1. Direct children first
         for child in &self.object_data().owned_children {
             let hit = child.with(|c| {
                 let name_matches = name.is_empty() || c.object_name() == Some(name);
@@ -181,7 +181,7 @@ pub trait QObject: std::any::Any {
         type_id: std::any::TypeId,
         visit: &mut dyn FnMut(&mut dyn std::any::Any),
     ) -> bool {
-        // 1. Direct children first (qt_qFindChild_helper)
+        // 1. Direct children first
         for child in self.object_data_mut().into_owned_children_mut() {
             let hit = child.with_mut(|c| {
                 let name_matches = name.is_empty() || c.object_name() == Some(name);

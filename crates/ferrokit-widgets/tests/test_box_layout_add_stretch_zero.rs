@@ -2,7 +2,7 @@
 //! `QBoxLayout::addStretch(0)` keeps stretch 0.
 //!
 //! `setupGeom` passes the spacer's stretch through unchanged (; a spacer has no
-//! widget to fall back to), and `qGeomCalc` gives a stretch-0 item nothing while a sibling has
+//! widget to fall back to), and the 1D layout solver gives a stretch-0 item nothing while a sibling has
 //! stretch > 0, but shares the space with the other expanding items when none has
 //!. Reference rectangles: PySide6 6.11.2, a 300x20 `QHBoxLayout` with
 //! margins 0 and spacing 6, items whose `sizeHint` is 50x20 and `minimumSizeHint` 0x0.

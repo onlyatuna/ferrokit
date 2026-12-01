@@ -248,7 +248,7 @@ struct RenderState {
     screen_changed:
         ferrokit_core::signal::Signal<Box<dyn ferrokit_platform::screen::PlatformScreen>>,
     stats: std::cell::Cell<RenderStats>,
-    /// The widget the pointer is over, whose cursor the window shows (`qt_qpa_set_cursor`'s
+    /// The widget the pointer is over, whose cursor the window shows (cursor
     /// `lastUnderMouse`); empty while the pointer is outside the window.
     cursor_target: std::cell::RefCell<crate::widget::WidgetWeak>,
     /// The cursor `Window::set_cursor` gave the window itself (`QWindow::setCursor`); shown where
@@ -307,7 +307,7 @@ pub(crate) fn is_in_window<W: crate::widget::Widget + ?Sized>(widget: &W) -> boo
     render_state_of(widget).is_some()
 }
 
-/// `qt_qpa_set_cursor(widget, false)`: a change to `widget`'s cursor or
+/// Cursor resolution on widget/window change: a change to `widget`'s cursor or
 /// enabled state reaches the screen when the pointer is over it now.
 pub(crate) fn refresh_cursor_of<W: crate::widget::Widget + ?Sized>(widget: &W) {
     if let Some(state) = render_state_of(widget)
@@ -551,7 +551,7 @@ impl RenderState {
         }
     }
 
-    /// The cursor a pointer over `target` asks for, as `qt_qpa_set_cursor` finds it
+    /// The cursor a pointer over `target` asks for, resolving from the target up to ancestors
     /// : start at the nearest enabled widget,
     /// climb to the first one with a cursor of its own (or the window). That widget's cursor
     /// shows when it is enabled; a disabled one clears the window's cursor. `Some(None)` is "no
@@ -589,7 +589,7 @@ impl RenderState {
         Some(info.enabled.then_some(info.shape))
     }
 
-    /// Hands the platform window the cursor the pointer's widget asks for (`qt_qpa_set_cursor`):
+    /// Hands the platform window the cursor the pointer's widget asks for:
     /// the application override cursor first, then the widget's, then the window's own
     /// (`Window::set_cursor`); none unsets it. Only a change is passed on unless `force`. While the
     /// pointer is outside the window nothing changes unless `force`. Returns false when a widget

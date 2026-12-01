@@ -215,7 +215,7 @@ fn arc_to_and_arc_move_to_match_qt_element_lists() {
 
 #[test]
 fn arc_to_makes_the_curves_of_a_quarter_circle_like_add_ellipse() {
-    // A 90 degree arc at an axis is the prototype quadrant of `qt_curves_for_arc`.
+    // A 90 degree arc at an axis is the prototype quadrant of cubic arc approximation.
     let rect = RectF::new(0.0, 0.0, 100.0, 100.0);
     let mut path = PainterPath::new();
     path.arc_move_to(rect, 0.0);

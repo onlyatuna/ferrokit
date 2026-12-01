@@ -3,7 +3,7 @@
 //! synthetic oracle font (16 px; every advance is a multiple of 1/64 px, so the numbers do not
 //! depend on the platform's font engine; "a" is 7.5 px, "b" 7.625 px, a space 4 px):
 //! - a `"\r"` before a line feed (`"\r\n"`, `"\r\r\n"`) has no width; the line feed breaks the line;
-//! - any other `"\r"` is as wide as a space (`QLabel` sizes through `qt_format_text`, unlike a bare
+//! - any other `"\r"` is as wide as a space (`QLabel` sizes through plain-text formatting, unlike a bare
 //!   `QTextLayout`, where `"\r"` has no width anywhere).
 //!
 //! The same sizes come out with and without word wrap. The expected value is (width, lines): the

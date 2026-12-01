@@ -12,7 +12,7 @@ tests/test_ft_golden.rs compares the Linux glyph backend (`SkrifaFace`, `ftgrays
 reference setup; the script refuses to run against another version) and loads every glyph with Qt's
 flags (`FT_LOAD_IGNORE_GLOBAL_ADVANCE_WIDTH | FT_LOAD_NO_BITMAP`, plus the target of the hint mode),
 sets the 26.6 sub-pixel translation Qt's raster engine uses with `FT_Set_Transform`, and renders with
-the mode Qt picks. CFF stem darkening is switched on, as Qt does in `qt_getFreetypeData`.
+the mode Qt picks. CFF stem darkening is switched on, matching FreeType CFF stem-darkening behavior.
 `qt` needs PySide6 (any 6.x on FreeType 2.14.2) with fontconfig `hintstyle=hintslight`, the
 default of the Linux reference setup, which makes the default hinting preference mean light.
 

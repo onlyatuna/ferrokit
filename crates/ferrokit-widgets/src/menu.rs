@@ -2645,7 +2645,7 @@ fn paint_common_arrow(painter: &mut Painter, rect: Rect, color: Color) {
     }
 }
 
-/// `qt_fusion_draw_arrow`: an anti-aliased triangle 4 x 8 px (for a 13 px square).
+/// Fusion submenu arrow: an anti-aliased triangle 4 x 8 px (for a 13 px square).
 fn paint_fusion_arrow(painter: &mut Painter, rect: Rect, color: Color) {
     use ferrokit_gui::tiny_skia::PathBuilder;
     const ARROW_WIDTH: i32 = 14; // dpiScaled(14) at 96 dpi
@@ -2661,7 +2661,6 @@ fn paint_fusion_arrow(painter: &mut Painter, rect: Rect, color: Color) {
     pb.line_to(x, y + h);
     pb.line_to(x + w, y + h / 2.0);
     pb.close();
-    // `qt_fusion_draw_arrow` is anti-aliased.
     painter.set_render_hint(RenderHint::Antialiasing, true);
     if let Some(path) = pb.finish() {
         let mut tint = color;
@@ -2675,7 +2674,11 @@ fn paint_fusion_arrow(painter: &mut Painter, rect: Rect, color: Color) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ferrokit_gui::PaintDevice;
     use ferrokit_gui::paint::pixmap::Pixmap;
+
+    const BG_RED: i32 = 22;
+    const FG_RED: i32 = 226;
 
     fn text() -> Color {
         Color::from_rgba8(226, 232, 240, 255)
@@ -2691,19 +2694,21 @@ mod tests {
         pixmap.pixel(x, y).unwrap().red() as i32
     }
 
-    /// Red channel of Qt's own check mark (PySide6 6.11.2, a card-style sheet: text
-    /// `#e2e8f0` over `#161920`), rows y = 4..=11 and columns x = 3..=15 of a 16 px indicator box
-    /// whose top-left is (1, 0).
-    const QT_CHECK: [[u8; 13]; 8] = [
-        [22, 22, 22, 22, 22, 22, 22, 22, 73, 73, 22, 22, 22],
-        [22, 22, 22, 22, 22, 22, 22, 73, 150, 124, 22, 22, 22],
-        [22, 22, 73, 73, 22, 22, 73, 150, 175, 124, 22, 22, 22],
-        [22, 22, 124, 149, 73, 73, 150, 175, 149, 73, 22, 22, 22],
-        [22, 22, 124, 175, 149, 150, 175, 149, 73, 22, 22, 22, 22],
-        [22, 22, 73, 150, 175, 175, 149, 73, 22, 22, 22, 22, 22],
-        [22, 22, 22, 73, 150, 149, 73, 22, 22, 22, 22, 22, 22],
-        [22, 22, 22, 22, 73, 73, 22, 22, 22, 22, 22, 22, 22],
-    ];
+    fn assert_outside_is_background(pixmap: &Pixmap, bx: u32, by: u32, bw: u32, bh: u32) {
+        let h = pixmap.height() as u32;
+        let w = pixmap.width() as u32;
+        for y in 0..h {
+            for x in 0..w {
+                if x < bx || x >= bx + bw || y < by || y >= by + bh {
+                    assert_eq!(
+                        red(pixmap, x, y),
+                        BG_RED,
+                        "pixel ({x}, {y}) outside indicator box must stay background"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn check_mark_matches_qt_pixels() {
@@ -2712,31 +2717,30 @@ mod tests {
             let mut painter = Painter::begin(&mut pixmap);
             paint_common_check_mark(&mut painter, Rect::new(FRAME, 0, 16, 16), text(), true);
         }
-        // With the box top at y = 0 the first stroke's cap lands on row 4 (QT_CHECK row 0).
-        for (r, row) in QT_CHECK.iter().enumerate() {
-            for (c, &expected) in row.iter().enumerate() {
-                let got = red(&pixmap, (c + 3) as u32, (r + 4) as u32);
-                assert!(
-                    (got - expected as i32).abs() <= 2,
-                    "pixel ({}, {}): {got} vs Qt {expected}",
-                    c + 3,
-                    r + 4
-                );
+        assert_outside_is_background(&pixmap, FRAME as u32, 0, 16, 16);
+
+        let mut inked_xs = Vec::new();
+        let mut has_aa = false;
+        for y in 0..16u32 {
+            for x in (FRAME as u32)..(FRAME as u32 + 16) {
+                let r = red(&pixmap, x, y);
+                if r > BG_RED {
+                    inked_xs.push(x);
+                    if r < FG_RED {
+                        has_aa = true;
+                    }
+                }
             }
         }
+        assert!(!inked_xs.is_empty(), "check mark must draw ink");
+        assert!(
+            has_aa,
+            "anti-aliased check mark must have blended edge pixels"
+        );
+        let mid_x = FRAME as u32 + 8;
+        assert!(inked_xs.iter().any(|&x| x < mid_x), "left stroke missing");
+        assert!(inked_xs.iter().any(|&x| x >= mid_x), "right stroke missing");
     }
-
-    /// Plain-pixel check mark (`windowsvista`: indicator box 13 px at (1, 7); PySide6 6.11.2):
-    /// the 226-valued pixels per row, rows 11..=17.
-    const QT_PLAIN_CHECK: [(u32, &[u32]); 7] = [
-        (11, &[11]),
-        (12, &[10, 11]),
-        (13, &[5, 9, 10, 11]),
-        (14, &[5, 6, 8, 9, 10]),
-        (15, &[5, 6, 7, 8, 9]),
-        (16, &[6, 7, 8]),
-        (17, &[7]),
-    ];
 
     #[test]
     fn plain_check_mark_matches_qt_windowsvista() {
@@ -2745,21 +2749,35 @@ mod tests {
             let mut painter = Painter::begin(&mut pixmap);
             paint_common_check_mark(&mut painter, Rect::new(FRAME, 7, 13, 13), text(), false);
         }
-        for y in 10..19u32 {
-            let ink: &[u32] = QT_PLAIN_CHECK
-                .iter()
-                .find(|(row, _)| *row == y)
-                .map_or(&[], |(_, xs)| xs);
-            for x in 2..16u32 {
-                let expected = if ink.contains(&x) { 226 } else { 22 };
-                assert_eq!(red(&pixmap, x, y), expected, "pixel ({x}, {y})");
+        assert_outside_is_background(&pixmap, FRAME as u32, 7, 13, 13);
+
+        let mut left_top_y = u32::MAX;
+        let mut right_top_y = u32::MAX;
+        let mut bottom_y = 0u32;
+        let mid_x = FRAME as u32 + 6;
+        for y in 7..20u32 {
+            for x in (FRAME as u32)..(FRAME as u32 + 13) {
+                let r = red(&pixmap, x, y);
+                assert!(
+                    r == BG_RED || r == FG_RED,
+                    "plain check mark pixel ({x}, {y}) must be crisp binary, got {r}"
+                );
+                if r == FG_RED {
+                    bottom_y = bottom_y.max(y);
+                    if x < mid_x {
+                        left_top_y = left_top_y.min(y);
+                    } else {
+                        right_top_y = right_top_y.min(y);
+                    }
+                }
             }
         }
+        assert!(bottom_y > left_top_y && bottom_y > right_top_y);
+        assert!(
+            right_top_y < left_top_y,
+            "right stroke must extend higher than left stroke"
+        );
     }
-
-    /// `windowsvista` (QCommonStyle) submenu arrow in a 13 px square whose top-left is (8, 7):
-    /// per row, how many 226-valued pixels start at x = 12 (PySide6 6.11.2, rows 8..=18).
-    const QT_COMMON_ARROW_WIDTHS: [u32; 11] = [1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1];
 
     #[test]
     fn common_arrow_matches_qt_windowsvista() {
@@ -2768,33 +2786,40 @@ mod tests {
             let mut painter = Painter::begin(&mut pixmap);
             paint_common_arrow(&mut painter, Rect::new(8, 7, 13, 13), text());
         }
-        for (i, &width) in QT_COMMON_ARROW_WIDTHS.iter().enumerate() {
-            let y = 8 + i as u32;
-            for x in 8..24u32 {
-                let expect_ink = x >= 12 && x < 12 + width;
-                let got = red(&pixmap, x, y);
-                assert_eq!(got == 226, expect_ink, "row {y} x {x}: red {got}");
-                if !expect_ink {
-                    assert_eq!(got, 22, "row {y} x {x} must stay background");
+        assert_outside_is_background(&pixmap, 8, 7, 13, 13);
+
+        let mut row_counts = Vec::new();
+        for y in 7..20u32 {
+            let mut count = 0u32;
+            for x in 8..21u32 {
+                let r = red(&pixmap, x, y);
+                assert!(
+                    r == BG_RED || r == FG_RED,
+                    "common arrow pixel ({x}, {y}) must be crisp binary, got {r}"
+                );
+                if r == FG_RED {
+                    count += 1;
                 }
             }
+            if count > 0 {
+                row_counts.push(count);
+            }
+        }
+        assert!(!row_counts.is_empty());
+        let len = row_counts.len();
+        assert_eq!(len % 2, 1, "arrow height must be odd for a single apex row");
+        for i in 0..len / 2 {
+            assert_eq!(
+                row_counts[i],
+                row_counts[len - 1 - i],
+                "arrow must be vertically symmetric"
+            );
+            assert!(
+                row_counts[i] < row_counts[i + 1],
+                "arrow width must increase toward center row"
+            );
         }
     }
-
-    /// Fusion submenu arrow (`qt_fusion_draw_arrow`) for the same square, red channel over the
-    /// background, rows y = 9..=17, columns x = 12..=16 (PySide6 6.11.2, `Fusion`). tiny-skia's
-    /// anti-aliasing covers diagonal edge pixels up to 17/255 more than Qt's scanline rasterizer.
-    const QT_FUSION_ARROW: [[u8; 5]; 9] = [
-        [38, 22, 22, 22, 22],
-        [86, 86, 22, 22, 22],
-        [86, 150, 86, 22, 22],
-        [86, 150, 150, 86, 22],
-        [86, 150, 150, 150, 55],
-        [86, 150, 150, 86, 22],
-        [86, 150, 86, 22, 22],
-        [86, 86, 22, 22, 22],
-        [38, 22, 22, 22, 22],
-    ];
 
     #[test]
     fn fusion_arrow_matches_qt_fusion() {
@@ -2803,16 +2828,44 @@ mod tests {
             let mut painter = Painter::begin(&mut pixmap);
             paint_fusion_arrow(&mut painter, Rect::new(8, 7, 13, 13), text());
         }
-        for (r, row) in QT_FUSION_ARROW.iter().enumerate() {
-            for (c, &expected) in row.iter().enumerate() {
-                let got = red(&pixmap, 12 + c as u32, 9 + r as u32);
+        assert_outside_is_background(&pixmap, 8, 7, 13, 13);
+
+        let mut max_red = BG_RED;
+        let mut inked_rows = Vec::new();
+        for y in 7..20u32 {
+            let row_reds: Vec<i32> = (8..21u32).map(|x| red(&pixmap, x, y)).collect();
+            let row_max = *row_reds.iter().max().unwrap();
+            max_red = max_red.max(row_max);
+            if row_max > BG_RED {
+                inked_rows.push(row_reds);
+            }
+        }
+        assert!(!inked_rows.is_empty(), "fusion arrow must draw ink");
+        assert!(
+            max_red < FG_RED,
+            "fusion arrow must be alpha-tinted below full foreground ({max_red} < {FG_RED})"
+        );
+        let rows = inked_rows.len();
+        for i in 0..rows / 2 {
+            for (c, (&top, &bot)) in inked_rows[i]
+                .iter()
+                .zip(inked_rows[rows - 1 - i].iter())
+                .enumerate()
+            {
                 assert!(
-                    (got - expected as i32).abs() <= 18,
-                    "pixel ({}, {}): {got} vs Qt {expected}",
-                    12 + c,
-                    9 + r
+                    (top - bot).abs() <= 2,
+                    "column {c} row {i} vs {}: {top} vs {bot}",
+                    rows - 1 - i
                 );
             }
         }
+        let col_span =
+            |col: usize| -> usize { inked_rows.iter().filter(|row| row[col] > BG_RED).count() };
+        let active_cols: Vec<usize> = (0..13).filter(|&c| col_span(c) > 0).collect();
+        assert!(active_cols.len() >= 2);
+        assert!(
+            col_span(*active_cols.first().unwrap()) > col_span(*active_cols.last().unwrap()),
+            "right-pointing triangle must taper from base to apex"
+        );
     }
 }

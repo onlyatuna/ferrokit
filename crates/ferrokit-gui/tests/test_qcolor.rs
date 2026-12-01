@@ -130,7 +130,7 @@ mod reference {
             }
             out
         };
-        // qt_div_257 of every component.
+        // dividing each component by 257.
         let div = |x: u16| {
             let x = x as u32 + 128;
             (x - (x >> 8)) >> 8
