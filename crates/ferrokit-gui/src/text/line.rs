@@ -352,7 +352,7 @@ impl TextLine {
     }
 }
 
-/// The height of lines stacked as the helper stacks them: every
+/// The height of stacked lines: every
 /// line but the last advances by its [`pitch`](TextLine::pitch), the last adds its own height.
 pub(crate) fn stacked_height<'a>(lines: impl IntoIterator<Item = &'a TextLine>) -> f32 {
     let (mut top, mut advance, mut last_height) = (0.0, 0.0, 0.0);

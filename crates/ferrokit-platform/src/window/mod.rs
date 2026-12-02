@@ -420,7 +420,7 @@ fn set_interactive_resize_flag(hwnd: HWND, active: bool) {
 }
 
 thread_local! {
-    /// `internal implementation`: the buttons the application has seen pressed and
+    /// Tracks the buttons the application has seen pressed and
     /// not yet released (UI thread only).
     static APP_MOUSE_BUTTONS: std::cell::Cell<ferrokit_core::event::MouseButtons> =
         const { std::cell::Cell::new(ferrokit_core::event::MouseButtons::NO_BUTTON) };
@@ -434,7 +434,7 @@ pub fn app_mouse_buttons() -> ferrokit_core::event::MouseButtons {
         .unwrap_or(ferrokit_core::event::MouseButtons::NO_BUTTON)
 }
 
-/// Stores the button state of a mouse event (`internal implementation = e->buttons`,
+/// Stores the button state of a mouse event (
 /// ): the widget window layer calls it for every press and release, so
 /// backends that do not track buttons themselves (and tests with a fake window) report them too.
 pub fn set_app_mouse_buttons(buttons: ferrokit_core::event::MouseButtons) {
@@ -442,13 +442,13 @@ pub fn set_app_mouse_buttons(buttons: ferrokit_core::event::MouseButtons) {
 }
 
 thread_local! {
-    /// `internal implementation`: the global position of the last mouse event
+    /// Global position of the last mouse event
     /// (UI thread only).
     static LAST_CURSOR_POSITION: std::cell::Cell<ferrokit_gui::geometry::primitives::Point> =
         const { std::cell::Cell::new(ferrokit_gui::geometry::primitives::Point { x: 0, y: 0 }) };
 }
 
-/// `internal implementation` (logical global position).
+/// Last recorded global pointer position (logical global position).
 pub fn last_cursor_position() -> ferrokit_gui::geometry::primitives::Point {
     LAST_CURSOR_POSITION
         .try_with(|p| p.get())
@@ -654,7 +654,7 @@ fn query_mouse_buttons() -> ferrokit_core::event::MouseButtons {
 /// loop swallows the button release that ends a drag, so the application still believes the
 /// button is down. When the application's buttons differ from the physical ones, every one of
 /// left, right and middle that the application has down but the system does not gets a release
-/// carrying the physical buttons (`internal implementation = e->buttons`,
+/// carrying the physical buttons (
 /// , which also takes over buttons the application never saw and drops
 /// stale X buttons): as a normal `WM_*BUTTONUP` when the cursor is inside the client area of the
 /// window (`platWin->geometry()`), and without a mouse event for the window when it is outside

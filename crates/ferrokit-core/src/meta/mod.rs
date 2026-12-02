@@ -475,8 +475,8 @@ impl MetaMethod {
 
 /// Whether `arg` is accepted for a parameter declared as `param`.
 ///
-/// Mirrors Qt `invokeImpl`'s per-argument compatibility check: an
-/// exact metatype match or a Qt-legal numeric widening. Strings are never parsed as numbers.
+/// Mirrors meta-object per-argument compatibility checks: an
+/// exact metatype match or a supported numeric widening. Strings are never parsed as numbers.
 /// Parameter type names outside this table are not checked (the metatype table is incomplete).
 fn variant_accepts_parameter(arg: &Variant, param: &str) -> bool {
     match param {

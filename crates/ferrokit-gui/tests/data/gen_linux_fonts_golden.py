@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Regenerates the golden of tests/test_linux_fonts.rs: which font files real Qt picks on Linux for a family
-name and weight/slant (QFontDatabase + fontconfig: `QFontconfigDatabase::populateFontDatabase`,
-`QFontDatabasePrivate::match` / `bestStyle`, and for a family that is missing `fallbacksForFamily`),
+name and weight/slant (fontconfig population via `FcFontList`, face matching
+by weight/slant/stretch, and fallback families via `FcFontSort`),
 which font each character of a text gets when the primary font has no glyph for it
-(`QFontEngineMulti`, `fallbacksForFamily` per script item), and the advances that follow.
+(multi-face fallback per script item), and the advances that follow.
 
 Needs Linux with fontconfig and PySide6 (measured with 6.12.0, `QT_QPA_PLATFORM=offscreen`) on Python 3.12 or
 later (on 3.10, shiboken6 drops a reference to None for some calls returning nothing, and after enough of them

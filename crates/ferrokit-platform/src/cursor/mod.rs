@@ -102,7 +102,7 @@ pub trait PlatformCursor: Send + Sync {
     }
     /// platform cursor `pos`: the pointer position in native desktop pixels, queried from the
     /// window system; `None` when the backend cannot query it (`QCursor::pos` then reports the
-    /// position of the last mouse event, `internal implementation`).
+    /// position of the last mouse event, .
     fn pos(&self) -> Option<ferrokit_gui::geometry::primitives::Point> {
         None
     }

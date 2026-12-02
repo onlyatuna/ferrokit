@@ -61,15 +61,19 @@ cargo test --workspace
 
 ## License
 
-All crates in this repository (`ferrokit-core`, `ferrokit-gui`, `ferrokit-platform`,
-`ferrokit-widgets`, `ferrokit-derive`, `ferrokit-model`, and `fuzz`) are dual-licensed under
-`MIT OR Apache-2.0` ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
+`ferrokit-gui`, `ferrokit-platform`, `ferrokit-widgets`, `ferrokit-derive`, `ferrokit-model`, and
+`fuzz` are dual-licensed under `MIT OR Apache-2.0` ([LICENSE-MIT](LICENSE-MIT),
+[LICENSE-APACHE](LICENSE-APACHE)). `ferrokit-core` is licensed under
+`(MIT OR Apache-2.0) AND BSD-3-Clause` due to Robert Penner's easing equations in
+`crates/ferrokit-core/src/animation/easing.rs` ([LICENSES/BSD-3-Clause.txt](LICENSES/BSD-3-Clause.txt),
+[NOTICE](NOTICE)).
 
 ferrokit is an independent Rust GUI toolkit targeting observable behavioral compatibility with Qt 6
 APIs; see [NOTICE](NOTICE) for third-party attributions. Qt is a registered trademark of The Qt
 Company Ltd. and its subsidiaries; this project is independent and is not affiliated with, endorsed
 by, or sponsored by The Qt Company.
 
-Every source file starts with an `SPDX-License-Identifier: MIT OR Apache-2.0` line. Unless you
+Every source file starts with an `SPDX-License-Identifier` line matching its license
+(`MIT OR Apache-2.0`, or `(MIT OR Apache-2.0) AND BSD-3-Clause` for `easing.rs`). Unless you
 explicitly state otherwise, any contribution intentionally submitted for inclusion in ferrokit is
 dual-licensed as `MIT OR Apache-2.0`, without any additional terms or conditions.

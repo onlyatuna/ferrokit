@@ -217,7 +217,7 @@ impl Application {
     }
 
     /// Closes the visible top-level windows one by one, restarting the scan after each close since
-    /// closing can change the list (`internal implementation`,
+    /// closing can change the list (on the main thread,
     /// ). Stops at the first refusal and returns false.
     fn try_close_all_top_level_windows() -> bool {
         let mut attempted: Vec<ObjectId> = Vec::new();
@@ -330,8 +330,8 @@ impl Application {
     }
 
     /// Whether a primary window is shown: one that takes part in `lastWindowClosed`, which a
-    /// window with a transient parent does not (`internal implementation`,
-    /// `internal implementation`).
+    /// window with a transient parent does not (on the main thread,
+    /// .
     fn any_primary_window_visible() -> bool {
         VISIBLE_WINDOWS
             .try_with(|vis| {
@@ -349,7 +349,7 @@ impl Application {
             .unwrap_or(false)
     }
 
-    /// `internal implementation`, run after a
+    /// Scheduled post-close check run after a
     /// visible window has closed: when no visible top-level window is left, emits `lastWindowClosed`.
     /// If `quitOnLastWindowClosed` is set, the application quits. `quit` does nothing outside `exec`,
     /// as `canQuitAutomatically` requires.

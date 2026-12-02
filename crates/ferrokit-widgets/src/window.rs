@@ -38,7 +38,7 @@ struct WindowCore {
 }
 
 impl WindowCore {
-    /// `internal implementation` for this window: it
+    /// Pointer/cursor state for this window: it
     /// becomes (or stops being) the widget application, and `WindowActivate` /
     /// `WindowDeactivate` is sent to it and, like the widget does,
     /// on to every visible child that is not a window.
@@ -152,7 +152,7 @@ impl WindowCore {
         }
         self.hide();
         // A window with a transient parent is not a primary window and does not end the
-        // application when it closes (`internal implementation`).
+        // application when it closes .
         if was_visible && crate::application::Application::transient_parent_of(self.id).is_none() {
             crate::application::Application::maybe_last_window_closed();
         }
@@ -237,7 +237,7 @@ struct RenderState {
     /// A next-turn retry after a borrow conflict was already used for this request.
     retry_used: std::cell::Cell<bool>,
     /// `QWindow::devicePixelRatio`: cached per window, set from the window's own screen when the
-    /// window is created and updated only by a DPI change (`internal implementation`,
+    /// window is created and updated only by a DPI change (on the main thread,
     /// ). It is never re-read from the primary screen.
     device_pixel_ratio: std::cell::Cell<f32>,
     /// Top-left of the screen the window is on: the identity of `QWindow::screen()`. Qt keeps
@@ -639,7 +639,7 @@ impl RenderState {
 
     /// After a geometry change to `rect`, moves the window to `screenForGeometry(rect)`
     /// . On a different screen the window takes that screen's ratio
-    /// (`internal implementation`) and `screenChanged` is
+    ///  and `screenChanged` is
     /// emitted. On the same screen nothing changes, so a DPI change already received is kept.
     fn track_screen(&self, rect: Rect) {
         let next = screen_for_geometry(rect, self.current_screen());
@@ -1034,7 +1034,7 @@ impl Window {
             let _t = ferrokit_gui::startup_trace::span(|| "platform() first use".into());
             platform()
         };
-        // internal implementation picks the screen for the requested geometry before the native
+        // Picks the screen for the requested geometry before the native
         // window exists, starting from the primary screen, and the
         // Windows plugin creates it at `toNativePixels(geometry, window)` on that screen
         let (origin, placement_dpr) =
@@ -1045,7 +1045,7 @@ impl Window {
             let _t = ferrokit_gui::startup_trace::span(|| "create_window (native)".into());
             p.create_window(title, native_rect, flags)?
         };
-        // internal implementation: a window on another screen has that screen's
+        // A window on another screen has that screen's
         // ratio. Keep the native origin and give the window the native size of its own ratio.
         let dpr = platform_win.device_pixel_ratio();
         if dpr != placement_dpr {
@@ -2433,7 +2433,7 @@ fn clear_pending_press() {
     *PENDING_PRESS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// `internal implementation` bookkeeping for a press or release
+/// Window press/release bookkeeping
 /// : the pointer position and the pressed buttons that
 /// `QCursor::pos` falls back to and `QGuiApplication::mouseButtons` reports.
 fn note_mouse_state(button: ferrokit_platform::MouseButton, down: bool, global_pos: Point) {
@@ -2622,7 +2622,7 @@ impl WindowSystemEventHandler for WindowEventHandler {
                     move_cancels_press(global_pos);
                 }
                 ferrokit_platform::window::set_last_cursor_position(global_pos);
-                // A ferrokit addition, not Qt: `internal implementation` assigns
+                // A ferrokit addition: assigns
                 // `mouse_buttons` for non-move events only (Qt
                 // 6.12.0). Here a move says which buttons the system reports, so a release that
                 // went elsewhere (a native dialog took it) heals at the next move over the window.
