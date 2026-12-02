@@ -453,7 +453,7 @@ impl MetaMethod {
     }
 
     /// Checks argument count, then each argument against its declared parameter type, before
-    /// invocation (`QMetaMethod::invoke` → `invokeImpl`).
+    /// invocation.
     pub fn check_arguments(&self, args: &[Variant]) -> Result<(), InvokeError> {
         if args.len() != self.parameter_types.len() {
             return Err(InvokeError::ParameterCountMismatch {
@@ -834,7 +834,7 @@ impl MetaObject {
     }
 
     /// Name-only lookup for `invokeMethod(obj, name, args)`. Scans methods in declaration order and
-    /// takes the first invokable overload whose parameter types match (`invokeMethodImpl`,
+    /// takes the first invokable overload whose parameter types match (overload resolution,
     /// a parameter mismatch moves on).
     fn index_of_compatible_method(&self, name: &str, args: &[Variant]) -> Option<usize> {
         let offset = self.method_offset();
@@ -954,7 +954,7 @@ impl MetaObject {
     ///
     /// A member containing `(` is a signature and must match exactly; its count and types are then
     /// checked and reported. A bare name takes the first invokable overload whose parameter types
-    /// match. Queued invokes resolve here before posting, as Qt checks in `invokeImpl` before
+    /// match. Queued invokes resolve here before posting, checking argument types before
     /// queueing.
     pub fn resolve_method(
         &self,

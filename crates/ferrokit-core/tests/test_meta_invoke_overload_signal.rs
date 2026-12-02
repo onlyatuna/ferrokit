@@ -45,7 +45,7 @@ fn derived_signal_invoke_by_name_emits_like_emit() {
 
 #[test]
 fn derived_signal_invoke_checks_argument_type_before_emitting() {
-    // Qt: invokeImpl checks argument types before calling the target.
+    // Invocation checks argument types before calling the target.
     let mut probe = InvokeProbe::new();
     let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let s = Arc::clone(&seen);
@@ -110,7 +110,7 @@ static OVERLOAD_META: MetaObject = MetaObject::new(
 
 #[test]
 fn name_only_invoke_picks_first_declared_compatible_overload() {
-    // Qt: invokeMethodImpl scans methods in declaration order and runs the first whose parameter
+    // Method invocation scans methods in declaration order and runs the first whose parameter
     // types match; a FormalParameterMismatch moves on to the next candidate (
     // ).
     OVERLOAD_RAN.store(0, Ordering::SeqCst);
@@ -140,7 +140,7 @@ fn name_only_invoke_without_compatible_overload_is_method_not_found() {
 
 #[test]
 fn signature_invoke_rejects_string_for_int_parameter() {
-    // Qt: invokeImpl checks each argument type before calling the slot.
+    // Invocation checks each argument type before calling the slot.
     OVERLOAD_RAN.store(0, Ordering::SeqCst);
     let mut target = 0u8;
     let r = OVERLOAD_META.invoke_method(&mut target, "tag(int)", &[Variant::String("5".into())]);

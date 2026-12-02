@@ -2,7 +2,7 @@
 //! A slot destroys the object whose signal is being emitted.
 //!
 //! Qt stops such an emission: `~QObject` disconnects every receiver and zeroes the connection
-//! counter before it deletes the children, and `doActivate` leaves its
+//! counter before it deletes the children, and signal emission leaves its
 //! loop once the counter is 0. The slots after the one that destroyed the
 //! sender are not called, whichever way they were connected. PySide6 behaves the same.
 //!

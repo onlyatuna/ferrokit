@@ -44,7 +44,7 @@ pub enum HighDpiScaleFactorRoundingPolicy {
 }
 
 /// Applies the global `HighDpiScaleFactorRoundingPolicy` to a raw screen scale factor and
-/// clamps the result to at least 1, mirroring `QHighDpiScaling::roundScaleFactor`
+/// clamps the result to at least 1, matching Qt's high-DPI scale factor rounding
 /// (`reference).
 pub fn round_scale_factor(raw: f64) -> f64 {
     let rounded = match GuiApplication::high_dpi_scale_factor_rounding_policy() {

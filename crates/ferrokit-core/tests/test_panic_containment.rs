@@ -3,7 +3,7 @@
 //
 // Python/PySide6 reference: a slot that raises does not stop the emitter or the loop; the
 // exception goes to `sys.excepthook` and the remaining slots and queued events still run.
-// Qt C++ `doActivate` / `QCoreApplication::sendPostedEvents` do not contain exceptions, so
+// Qt C++ signal emission / `QCoreApplication::sendPostedEvents` do not contain exceptions, so
 // this containment is a deliberate, Python-faithful Rust decision.
 
 use ferrokit_core::event_loop::EventLoop;

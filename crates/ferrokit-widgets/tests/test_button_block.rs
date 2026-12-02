@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Widget signals honour `block_signals`.
 //!
-//! Qt reference: `QAbstractButton::click` emits `clicked` through `QObject::doActivate`, which checks
-//! the button's own `blockSig` flag. A blocked button emits nothing; unblocking
+//! Qt reference: `QAbstractButton::click` emits `clicked`, checking
+//! the button's own signal-block flag. A blocked button emits nothing; unblocking
 //! restores emission.
 
 use ferrokit_core::object::QObject;

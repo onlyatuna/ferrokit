@@ -782,7 +782,7 @@ pub(crate) fn registration_thread_of(id: ObjectId) -> Option<ThreadId> {
 ///
 /// Needs no `&mut` borrow of the object, so any thread may call it with the receiver's id and its
 /// static `MetaObject`. The member is resolved and its arguments type-checked before anything is
-/// posted, as Qt does (`invokeMethodImpl`,; `invokeImpl` type checks,
+/// posted, as Qt does (resolving the member and checking argument types before queueing),
 /// ). `Queued` returns `Ok(Variant::Invalid)`
 /// once posted; the return value is not delivered. `BlockingQueued` waits for the result on the
 /// receiver's thread. It returns `Err(TargetBorrowFailed)` if the posted call is dropped without
