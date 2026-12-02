@@ -350,7 +350,7 @@ fn rtl_unaligned_fixed_item_sits_at_the_right_edge_ltr_at_the_left() {
 
 #[test]
 fn grid_unaligned_fixed_item_is_centred_by_column_distribution_in_both_directions() {
-    // The item's column cannot grow past its maximum (60), so `qGeomCalc` centres the column
+    // The item's column cannot grow past its maximum (60), so the 1D layout solver centres the column
     //. The item itself stays at its cell's left.
     for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
         let _dir = with_direction(direction);

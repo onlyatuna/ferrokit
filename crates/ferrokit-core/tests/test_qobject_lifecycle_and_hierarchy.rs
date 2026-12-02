@@ -323,7 +323,7 @@ fn test_object_hierarchy_search_find_child() {
 
 #[test]
 fn test_find_child_searches_direct_children_before_descendants() {
-    // qt_qFindChild_helper
+    // recursive child lookup
     // Qt scans direct children first, and only searches deeper descendants if no direct child matches.
     let mut root = MockContainer::new("root");
     // SAFETY: `root` is a local that stays on this thread, unmoved, until it drops at the end of
@@ -354,7 +354,7 @@ fn test_find_child_searches_direct_children_before_descendants() {
     assert_eq!(
         found.unwrap(),
         "from_direct_child",
-        "find_child must return shallowest matching child (qt_qFindChild_helper)"
+        "find_child must return shallowest matching child"
     );
 
     let found_id = root.find_child_id("action_btn", std::any::TypeId::of::<MockButton>());

@@ -305,7 +305,7 @@ fn releasing_a_borrowed_child_of_another_parent_leaves_it_alone() {
     );
 }
 
-// ---- findChild covers every child, owned or not (Qt qt_qFindChild_helper) ----
+// ---- findChild covers every child, owned or not ----
 
 #[test]
 fn find_child_sees_children_attached_without_ownership() {

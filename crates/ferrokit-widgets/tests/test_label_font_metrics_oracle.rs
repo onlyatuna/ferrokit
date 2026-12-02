@@ -7,7 +7,7 @@
 //! What the label asks of the font:
 //! - one line is `ascent + descent` of the engine (unrounded: 12.5 + 3.5 = 16 px), rounded up with
 //!   the box; `QFontMetrics::height` (13 + 4 = 17) is not what it measures;
-//! - lines are stacked as `qt_format_text` does: the leading between them, the top of each line
+//! - lines are stacked following plain-text line stacking: the leading between them, the top of each line
 //!   rounded up (a ratio of 1 makes the engine round and gives that font a leading of -1);
 //! - a wrapping text starts from `averageCharWidth() * 80` (whole pixels: 8 * 80 at 16 px, not
 //!   the 9.6 * 80 of a guessed 0.6 em), and is narrowed to half and a quarter of it while it stays

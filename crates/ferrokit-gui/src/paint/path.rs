@@ -356,7 +356,7 @@ impl PainterPath {
     /// As in Qt, a straight line from the current position to the arc's start is added first (it
     /// is dropped when the two coincide, e.g. right after [`arc_move_to`](Self::arc_move_to) with
     /// the same angle), and the arc is made of at most five cubic Beziers: whole quadrants use
-    /// the `QT_PATH_KAPPA` circle approximation and the partial quadrants at both ends are cut
+    /// the the cubic Bezier circle approximation (`kappa = 4*(sqrt(2)-1)/3`) circle approximation and the partial quadrants at both ends are cut
     /// out of it with `QBezier::bezierOnInterval` at the parameter the helper finds.
     /// Invalid arguments and a null rectangle are ignored. A path without elements starts at
     /// `(0, 0)` like Qt's.

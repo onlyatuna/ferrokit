@@ -139,7 +139,7 @@ fn test_reentrant_layout_request_during_callback() {
 
     // Initially layout positions them
     parent.borrow().update_layout();
-    // Two buttons that cannot grow vertically in a 200px tall `QVBoxLayout`: `qGeomCalc` splits
+    // Two buttons that cannot grow vertically in a 200px tall `QVBoxLayout`: the 1D layout solver splits
     // the spare 133px into three equal gaps (above, between and below), so the first sits at 44.
     // The button height comes from Segoe UI's metrics, installed only on Windows.
     let first_y = btn1.borrow().geometry().y;

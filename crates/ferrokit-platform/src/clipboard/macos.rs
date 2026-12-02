@@ -34,8 +34,8 @@ pub trait PasteboardBackend: Send + Sync {
     fn set_data_for_type(&self, data: &[u8], ty: &str) -> bool;
 }
 
-/// Prefix Qt gives pasteboard types for MIME types without a system type
-/// (`QMacPasteboardMimeAny`): `com.trolltech.anymime.` + the MIME type with `/`
+/// Pasteboard type prefix for custom MIME types without a standard macOS UTI, kept solely for
+/// `NSPasteboard` MIME interoperability: `com.trolltech.anymime.` + the MIME type with `/`
 /// replaced by `--`.
 const ANY_MIME_PREFIX: &str = "com.trolltech.anymime.";
 

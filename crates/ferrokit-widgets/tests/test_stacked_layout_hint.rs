@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QStackedLayout::sizeHint` and `minimumSize` cover every page, not only the
 //! current one: the hint is the component-wise maximum of the pages'
-//! hints, an `Ignored` axis counting as 0; the minimum is the maximum of `qSmartMinSize`.
+//! hints, an `Ignored` axis counting as 0; the minimum is the maximum of layout minimum-size calculation.
 //!
 //! Expected values were measured with PySide6 6.x (`QStackedLayout` on a `QWidget`, offscreen,
 //! pages overriding `sizeHint`/`minimumSizeHint`); case letters match the measuring script.

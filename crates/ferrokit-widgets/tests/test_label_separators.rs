@@ -2,7 +2,7 @@
 //! `QLabel` size hints of plain text with the Unicode line and paragraph separators, as measured
 //! against PySide6 6.11.2 with the synthetic oracle font (16 px; "a" is 7.5 px, "b" 7.625 px,
 //! "c" 7.75 px, "d" 7.875 px):
-//! - the line separator U+2028 ends a line, like a line feed (`qt_format_text` lays the text out
+//! - the line separator U+2028 ends a line, like a line feed (plain-text layout splits the text
 //!   in a `QTextLayout`, where U+2028 is the line break);
 //! - the paragraph separator U+2029 has no width and does not end a line.
 //!

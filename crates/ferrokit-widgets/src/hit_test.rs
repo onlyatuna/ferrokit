@@ -13,7 +13,7 @@ pub struct EventTreeDispatcher {
     last_hovered: Option<(ObjectId, WidgetRef)>,
     focus_manager: FocusManager,
     popup_manager: PopupManager,
-    /// `qt_button_down`: the widget that took the press grab. It receives moves and the release
+    /// the widget that took the press grab. It receives moves and the release
     /// while a button is held.
     press_grab: Option<(ObjectId, WidgetRef)>,
     /// One bit per button held down (`1 << (button - 1)`); the grab ends with the last button.
@@ -68,7 +68,7 @@ impl EventTreeDispatcher {
         &mut self.focus_manager
     }
 
-    /// The widget the pointer is over (`qt_last_mouse_receiver`), if it is in the window.
+    /// The widget the pointer is over, if it is in the window.
     pub fn hovered_widget(&self) -> Option<WidgetRef> {
         self.last_hovered.as_ref().map(|(_, w)| w.clone())
     }
@@ -502,7 +502,7 @@ impl EventTreeDispatcher {
         }
     }
 
-    /// `qt_button_down` bookkeeping for a press: the grab is taken on
+    /// press-grab bookkeeping for a press: the grab is taken on
     /// the initial press, when no other button is down. Pressing a button that is already marked
     /// held means its release went missing, so that press takes the grab again.
     fn note_press(&mut self, button: u32, target: Option<&HitStep>) {

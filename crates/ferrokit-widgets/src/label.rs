@@ -214,7 +214,7 @@ impl Label {
         (if h { indent } else { 0.0 }, if v { indent } else { 0.0 })
     }
 
-    /// The plain text as `QLabel` measures and draws it (`qt_format_text`): a carriage return in
+    /// The plain text as `QLabel` measures and draws it: a carriage return in
     /// front of a line feed has no width, any other one is as wide as a space (measured: `"a\rb"` is
     /// as wide as `"a b"`, `"a\r\nb"` and `"a\r\r\nb"` are two lines of `"a"` and `"b"`). The line
     /// separator U+2028 ends a line like a line feed. The paragraph separator U+2029 stays: the
@@ -233,7 +233,7 @@ impl Label {
     }
 
     /// The distance between the tab stops of plain text: eight times the width of an `x`
-    /// (`qt_format_text` with `Qt::TextExpandTabs`, which `QLabel` passes; measured: with a font
+    /// (plain-text layout with tab expansion enabled; measured: with a font
     /// whose `x` is 7.75 px wide `a\tb` is 62 px past the `a`).
     fn tab_stop_distance(font: &Font) -> f32 {
         FontMetrics::from_font(font).horizontal_advance_exact("x", font) * 8.0
@@ -256,7 +256,7 @@ impl Label {
         doc
     }
 
-    /// A document of one block per line of the plain text. `qt_format_text` lays the text out
+    /// A document of one block per line of the plain text. plain-text layout splits the text
     /// as one `QTextLayout`, in which only the line separators end a line; a document would also
     /// start a paragraph at U+2029. So the separator is held by a vertical tab (one grapheme, as
     /// U+2029 is, so the block positions stay right) while the document splits the lines, and the
@@ -285,7 +285,7 @@ impl Label {
     }
 
     /// `QTextLine::naturalTextWidth` of `text` on one unwrapped line: its advances plus the ink
-    /// that hangs over the last of them. `QLabel` sizes plain text by this (`qt_format_text` takes
+    /// that hangs over the last of them. `QLabel` sizes plain text by this (plain-text measurement takes
     /// the widest `naturalTextWidth`), so "if" is 9 px wide in Arial 16 px, not the 8 px of its
     /// advance (7.98 px).
     fn natural_text_width(text: &str, font: &Font) -> f32 {
@@ -353,7 +353,7 @@ impl Label {
                 return self.document_size(font, None);
             }
             // Plain and unwrapped: the `layout_height` line of each `\n`-separated line, stacked
-            // as `qt_format_text` does: the leading between lines, each line's top rounded up
+            // following plain-text line stacking: the leading between lines, each line's top rounded up
             let text = self.plain_text();
             let lines: Vec<&str> = text.split('\n').collect();
             let leading = FontMetrics::layout_leading(font);
