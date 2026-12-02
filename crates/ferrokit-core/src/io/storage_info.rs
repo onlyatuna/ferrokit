@@ -223,7 +223,7 @@ impl StorageInfo {
         }
     }
 
-    /// `internal implementation`: one
+    /// Probe state: one
     /// statvfs; valid and ready only when it succeeds; sizes are block counts times the
     /// fragment size.
     #[cfg(not(windows))]

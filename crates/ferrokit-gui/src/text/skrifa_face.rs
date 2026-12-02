@@ -10,7 +10,7 @@
 //!   `FT_LOAD_TARGET_NORMAL` for the other two. FreeType then hints a TrueType glyph in light mode
 //!   with its auto-hinter (the TrueType driver does not hint lightly) and a CFF glyph with the CFF
 //!   driver; in normal mode a TrueType font with no `fpgm` and a tiny `prep` goes to the
-//!   auto-hinter too, and a tricky font never does (`FT_Load_Glyph`, ftobjs.c). skrifa follows the
+//!   auto-hinter too, and a tricky font never does. skrifa follows the
 //!   same rules (`Engine::Auto`, `Engine::AutoFallback`, `require_interpreter`). Its outline
 //!   points are 26.6 fixed-point values;
 //! * `FT_Set_Transform(face, &matrix, &delta)`: the device scale (glyphs are then loaded

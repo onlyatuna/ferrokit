@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Desktop services aligned with `QDesktopServices` and the platform abstraction (reference behavior)
+//! Desktop services aligned with `QDesktopServices` and the platform abstraction.
 use std::path::Path;
 use std::sync::RwLock;
 

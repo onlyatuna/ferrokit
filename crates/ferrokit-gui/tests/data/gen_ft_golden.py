@@ -46,7 +46,7 @@ CHARS = {
     "ft_golden.ttf": "osgamvwxpke ",
     "ft_golden.otf": "osgwxe ",
     "oracle_text.ttf": "AHVe. ",
-    # The glyphs of the vertical separation adjustment (afadjust.c): the dots of i and j, the dot
+    # The glyphs of the vertical separation adjustment: the dots of i and j, the dot
     # of ! and ? (no height check), accents above (acute, circumflex, dieresis, ring, tilde on
     # capitals and on small letters), the cedilla below with the ignored bottom zone, and the
     # strokes of the slashed o that are ignored in both zones.

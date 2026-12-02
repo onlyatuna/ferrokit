@@ -3,7 +3,7 @@ use crate::menu::PlatformMenu;
 use crate::tray_icon::TrayActivation;
 use ferrokit_gui::image::Icon;
 
-/// Aligned with the platform abstraction (reference behavior)
+/// Platform tray icon abstraction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TrayMessageIcon {
     #[default]

@@ -329,8 +329,8 @@ impl PainterPath {
     /// infinite) argument or a null rectangle (zero width and height) is ignored. Qt hangs/UB
     /// here; ferrokit also ignores an `angle` beyond 1e9 degrees (see [`arc_to`](Self::arc_to)).
     ///
-    /// Mirrors `QPainterPath::arcMoveTo` with the helper (reference behavior v6.11.2,
-    /// ). The point is computed in `f64` as Qt does and stored as `f32`.
+    /// Moves to the point of the ellipse in `rect` at `angle` degrees (counter-clockwise from 3
+    /// o'clock). The point is computed in `f64` and stored as `f32`.
     pub fn arc_move_to(&mut self, rect: RectF, angle: f32) {
         let r = Rc::new(
             f64::from(rect.x),
@@ -356,18 +356,16 @@ impl PainterPath {
     /// As in Qt, a straight line from the current position to the arc's start is added first (it
     /// is dropped when the two coincide, e.g. right after [`arc_move_to`](Self::arc_move_to) with
     /// the same angle), and the arc is made of at most five cubic Beziers: whole quadrants use
-    /// the the cubic Bezier circle approximation (`kappa = 4*(sqrt(2)-1)/3`) circle approximation and the partial quadrants at both ends are cut
-    /// out of it with `QBezier::bezierOnInterval` at the parameter the helper finds.
+    /// the cubic Bezier circle approximation (`kappa = 4*(sqrt(2)-1)/3`) and the partial quadrants at both ends are cut
+    /// out of it on the corresponding parameter interval.
     /// Invalid arguments and a null rectangle are ignored. A path without elements starts at
     /// `(0, 0)` like Qt's.
     ///
-    /// Qt hangs/UB here; ferrokit ignores the call when `|start_angle|` exceeds 1e9 degrees:
-    /// Qt's the helper keeps the number of the start quadrant in an `int`, which a
-    /// larger angle overflows.
+    /// Qt hangs/UB here; ferrokit ignores the call when `|start_angle|` exceeds 1e9 degrees to
+    /// avoid integer quadrant-index overflow.
     ///
-    /// Mirrors `QPainterPath::arcTo`, the helper and the helper (reference behavior
-    /// v6.11.2). Qt computes in `double`; so does this, and
-    /// only the resulting points are narrowed to the `f32` this path stores.
+    /// Mirrors `QPainterPath::arcTo` behavior, computing intermediate geometry in `f64` and
+    /// narrowing only the resulting points to the `f32` this path stores.
     pub fn arc_to(&mut self, rect: RectF, start_angle: f32, sweep_length: f32) {
         let r = Rc::new(
             f64::from(rect.x),

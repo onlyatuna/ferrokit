@@ -613,7 +613,7 @@ impl TextDocument {
     }
 }
 
-/// the helper: the integer square root, floored.
+/// Computes the integer square root, floored.
 fn int_sqrt(v: f32) -> f32 {
     (v.max(0.0) as u32 as f32).sqrt().floor()
 }

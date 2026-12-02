@@ -297,8 +297,8 @@ def build_otf(path):
 
 
 # ---------------------------------------------------------------------------------------------
-# ft_golden_accents.ttf: Latin letters and accents for FreeType's vertical separation adjustment
-# (afadjust.c). TrueType, no instructions, so FreeType auto-hints it in every mode. The base
+# ft_golden_accents.ttf: Latin letters and accents for FreeType's vertical separation adjustment.
+# TrueType, no instructions, so FreeType auto-hints it in every mode. The base
 # letters are plain shapes with the blue zones of a Latin font (cap height 700, x height 500,
 # ascender 730, descender -200, overshoot 10); the accented letters are composites of a base and
 # an accent at a gap of 50 to 90 units, so that the gap is under one pixel at the small sizes

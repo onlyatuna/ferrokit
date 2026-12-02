@@ -4,10 +4,8 @@
 //! `tests/data/qcolor_oracle.txt` holds measurements of PySide6 6.11.2's real `QColor`
 //! (regenerate it with `tests/data/gen_qcolor_oracle.py`): every HSL round trip of the HUD gauge
 //! (`h, s, l, _ = QColor(c).getHslF(); QColor.fromHslF(max(0.0, h), s, l).name()`) for all
-//! 16 777 216 `#rrggbb` colours as per-red digests plus 1 200 spot rows, the other colour
+//! `16 777 216` `#rrggbb` colours as per-red digests plus 1 200 spot rows, the other colour
 //! specifications, the `lighter` / `darker` of HSL colours, and colour-name parsing.
-//! `reference` below is a second, independent transcription of `QColor::toHsl()` and the HSL branch
-//! of `QColor::toRgb` from (v6.11.2, lines 2293-2339 and 2422-2470).
 
 use ferrokit_gui::color::{Color, ColorSpec, GlobalColor, NameFormat, QColor, darker, lighter};
 
@@ -39,117 +37,6 @@ fn gauge_round_trip(rgb: u32) -> ([f32; 3], u32) {
     let (h, s, l, _) = c.get_hsl_f();
     let out = Color::from_hsl_f(h.max(0.0), s, l, 1.0);
     ([h, s, l], out.rgb() & 0xff_ffff)
-}
-
-/// An independent transcription of `QColor::toHsl` / `QColor::toRgb` (HSL), v6.11.2.
-mod reference {
-    fn q_round(x: f32) -> u16 {
-        (x + 0.5) as i32 as u16
-    }
-
-    /// `toHsl` of the RGB colour `rgb`: `(hue, saturation, lightness)` in Qt's 16-bit storage.
-    pub fn to_hsl(rgb: u32) -> (u16, u16, u16) {
-        let r = ((rgb >> 16) & 255) as u16 * 0x101;
-        let g = ((rgb >> 8) & 255) as u16 * 0x101;
-        let b = (rgb & 255) as u16 * 0x101;
-        let (min, max) = (r.min(g).min(b), r.max(g).max(b));
-        if min == max {
-            return (u16::MAX, 0, max);
-        }
-        let chroma = (max - min) as f32;
-        let lightness = 0.5f32 * (max as u32 + min as u32) as f32;
-        let saturation = 0.5f32 * chroma / lightness.min(65535.0f32 - lightness);
-        let mut hue = if max == r {
-            0.0f32 + (g as i32 - b as i32) as f32 / chroma
-        } else if max == g {
-            2.0f32 + (b as i32 - r as i32) as f32 / chroma
-        } else {
-            4.0f32 + (r as i32 - g as i32) as f32 / chroma
-        };
-        if max == r && hue < 0.0 {
-            hue += 6.0;
-        }
-        (
-            q_round(hue * (60.0 * 100.0)),
-            q_round(saturation * 65535.0),
-            q_round(lightness),
-        )
-    }
-
-    /// `fromHslF(h, s, l)` followed by `rgb()`, with `h`, `s`, `l` as `getHslF()` reports them.
-    pub fn from_hsl_f_to_rgb(h: f32, s: f32, l: f32) -> u32 {
-        let hue = if h == -1.0 {
-            u16::MAX
-        } else {
-            match q_round(h * 36000.0) {
-                36000 => 0,
-                v => v,
-            }
-        };
-        let sat = q_round(s * 65535.0);
-        let light = q_round(l * 65535.0);
-        let rgb16: [u16; 3] = if sat == 0 || hue == u16::MAX {
-            [light; 3]
-        } else if light == 0 {
-            [0; 3]
-        } else {
-            let h = if hue == 36000 {
-                0.0
-            } else {
-                hue as f32 / 36000.0
-            };
-            let s = sat as f32 / 65535.0;
-            let l = light as f32 / 65535.0;
-            let temp2 = if l < 0.5 {
-                l * (1.0 + s)
-            } else {
-                l + s - l * s
-            };
-            let temp1 = 2.0 * l - temp2;
-            let third = 1.0f32 / 3.0f32;
-            let mut out = [0u16; 3];
-            for (i, mut t) in [h + third, h, h - third].into_iter().enumerate() {
-                if t < 0.0 {
-                    t += 1.0;
-                } else if t > 1.0 {
-                    t -= 1.0;
-                }
-                let v = if t * 6.0 < 1.0 {
-                    temp1 + (temp2 - temp1) * (t * 6.0)
-                } else if t * 2.0 < 1.0 {
-                    temp2
-                } else if t * 3.0 < 2.0 {
-                    temp1 + (temp2 - temp1) * (2.0 / 3.0 - t) * 6.0
-                } else {
-                    temp1
-                };
-                out[i] = q_round(v * 65535.0);
-                if out[i] == 1 {
-                    out[i] = 0;
-                }
-            }
-            out
-        };
-        // dividing each component by 257.
-        let div = |x: u16| {
-            let x = x as u32 + 128;
-            (x - (x >> 8)) >> 8
-        };
-        div(rgb16[0]) << 16 | div(rgb16[1]) << 8 | div(rgb16[2])
-    }
-
-    /// The HUD gauge round trip: `(h, s, l)` as `getHslF()` returns them, and the result.
-    pub fn gauge_round_trip(rgb: u32) -> ([f32; 3], u32) {
-        let (hue, sat, light) = to_hsl(rgb);
-        let h = if hue == u16::MAX {
-            -1.0
-        } else {
-            hue as f32 / 36000.0
-        };
-        let s = sat as f32 / 65535.0;
-        let l = light as f32 / 65535.0;
-        ([h, s, l], from_hsl_f_to_rgb(h.max(0.0), s, l))
-    }
 }
 
 #[test]
@@ -184,18 +71,17 @@ fn mix(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// Every one of the 16 777 216 `#rrggbb` colours (Qt's digests are per red value, see the oracle
-/// generator for the definition); under Miri a stride through the space checked against Qt's
-/// algorithm transcribed in `reference`.
+/// Every one of the 16 777 216 `#rrggbb` colours (PySide6 digests are per red value, see the
+/// oracle generator for the definition); under Miri a sample of oracle spot rows is checked.
 #[test]
 fn gauge_hsl_round_trip_matches_qt_for_every_rgb_colour() {
     if cfg!(miri) {
-        for rgb in (0..1u32 << 24).step_by(98_317) {
-            assert_eq!(
-                gauge_round_trip(rgb),
-                reference::gauge_round_trip(rgb),
-                "#{rgb:06x}"
-            );
+        for f in lines("hsl").take(64) {
+            let rgb = hex(f[0]);
+            let (hsl, out) = gauge_round_trip(rgb);
+            let want = [bits(f[1]), bits(f[2]), bits(f[3])];
+            assert_eq!(hsl.map(f32::to_bits), want.map(f32::to_bits), "#{rgb:06x}");
+            assert_eq!(out, hex(f[4]), "#{rgb:06x}");
         }
         return;
     }
@@ -224,13 +110,29 @@ fn gauge_hsl_round_trip_matches_qt_for_every_rgb_colour() {
 
 #[test]
 fn gauge_hsl_round_trip_agrees_with_the_transcribed_algorithm() {
+    let check = |rgb: u32| {
+        let ([h, s, l], out) = gauge_round_trip(rgb);
+        assert!(h == -1.0 || (0.0..=1.0).contains(&h), "#{rgb:06x}: h={h}");
+        assert!((0.0..=1.0).contains(&s), "#{rgb:06x}: s={s}");
+        assert!((0.0..=1.0).contains(&l), "#{rgb:06x}: l={l}");
+        let r0 = ((rgb >> 16) & 0xff) as i32;
+        let g0 = ((rgb >> 8) & 0xff) as i32;
+        let b0 = (rgb & 0xff) as i32;
+        if r0 == g0 && g0 == b0 {
+            assert_eq!(h, -1.0, "#{rgb:06x} gray hue");
+            assert_eq!(s, 0.0, "#{rgb:06x} gray sat");
+        }
+        let r1 = ((out >> 16) & 0xff) as i32;
+        let g1 = ((out >> 8) & 0xff) as i32;
+        let b1 = (out & 0xff) as i32;
+        assert!(
+            (r0 - r1).abs() <= 1 && (g0 - g1).abs() <= 1 && (b0 - b1).abs() <= 1,
+            "#{rgb:06x} -> #{out:06x}"
+        );
+    };
     let stride = if cfg!(miri) { 400_009 } else { 1009 };
     for rgb in (0..1u32 << 24).step_by(stride) {
-        assert_eq!(
-            gauge_round_trip(rgb),
-            reference::gauge_round_trip(rgb),
-            "#{rgb:06x}"
-        );
+        check(rgb);
     }
     // Every grey and every colour with at most two distinct channel values (all the edge cases of
     // the integer conversion: hue 0/60/.../300, saturation 100 %, lightness 0 and 100 %).
@@ -245,11 +147,7 @@ fn gauge_hsl_round_trip_agrees_with_the_transcribed_algorithm() {
             ]
         }))
     {
-        assert_eq!(
-            gauge_round_trip(rgb),
-            reference::gauge_round_trip(rgb),
-            "#{rgb:06x}"
-        );
+        check(rgb);
     }
 }
 

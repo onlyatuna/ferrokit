@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The colour scheme of `QStyleHints`: `colorScheme`, `setColorScheme` and `colorSchemeChanged`.
 //!
-//! Qt (6.11, reference behavior tag `v6.11.2`) keeps the effective scheme in `internal implementation`.
+//! Tracks the effective color scheme from the platform theme and any application override.
 //! Only the platform theme decides it: `QStyleHints::setColorScheme` does not store anything, it
 //! asks the platform theme (`platform backend`), and the
-//! theme reports back through `internal implementation`
-//! which calls `internal implementation(theme)`
+//! The theme reports changes through
+//! which updates the cached scheme
 //! and so `updateColorScheme(theme->colorScheme)`. That function sets
 //! the cached scheme and emits `colorSchemeChanged` only when the scheme differs
 //!
@@ -65,7 +65,7 @@ pub trait ColorSchemeSource: Send + Sync {
 }
 
 struct State {
-    /// `internal implementation`.
+    /// Updates the effective color scheme.
     scheme: ColorScheme,
     source: Option<Arc<dyn ColorSchemeSource>>,
     changed: Option<Signal<ColorScheme>>,
@@ -99,7 +99,7 @@ fn run_on_main_thread(f: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// `internal implementation`: caches `scheme` and emits
+/// Caches `scheme` and emits
 /// `colorSchemeChanged` when it differs. The signal is emitted with no lock held.
 fn update_color_scheme(scheme: ColorScheme) {
     let signal = {
@@ -113,7 +113,7 @@ fn update_color_scheme(scheme: ColorScheme) {
     signal.emit(&scheme);
 }
 
-/// `internal implementation`, the colour-scheme half: reads the
+/// Reads the
 /// source's current scheme. Must run on the main thread. `GuiApplication::new` runs it too, as
 /// `QGuiApplication`'s constructor does after the platform plugin is up
 pub(super) fn update_from_source() {
@@ -131,7 +131,7 @@ pub fn set_color_scheme_source(source: Arc<dyn ColorSchemeSource>) {
     run_on_main_thread(update_from_source);
 }
 
-/// `internal implementation`, for the colour
+/// Updates the color
 /// scheme: the platform theme tells that something changed. The scheme is read from the source on
 /// the main thread, so `colorSchemeChanged` is emitted there whichever thread detected the change
 /// (a D-Bus listener thread, the window procedure of a window on another thread).

@@ -513,7 +513,7 @@ impl EventTreeDispatcher {
         self.held_buttons |= bit;
     }
 
-    /// Enter/Leave as `internal implementation`:
+    /// Enter/Leave dispatch:
     /// Leave innermost-first over the old chain, up to but excluding the common ancestor; Enter
     /// outermost-first from below the common ancestor down to `target`.
     fn update_hover(&mut self, target: &WidgetRef, win_pos: Point) {

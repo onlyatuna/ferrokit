@@ -334,7 +334,7 @@ impl PlatformTrayIcon for CocoaStatusItem {
                 // icon bytes together with the width and height they were taken from
                 // (`self.icon_bytes = pixmap.data()` with `pixmap`'s own physical width/height),
                 // so the slice covers the declared pixel area; the bytes are RGBA8 premultiplied,
-                // as the helper documents.
+                // as documented above.
                 let rep = unsafe {
                     ObjcMsg::send_bitmap_rep_init(
                         rep_alloc,
