@@ -19,7 +19,7 @@
 //! only when painting a widget, never for a `QImage`), embedded bitmaps and colour glyphs (left to
 //! the painter's colour glyph path), fontconfig's per-font `hintstyle` and `autohint` (the hint
 //! style is the process default or the font's hinting preference), synthetic bold and oblique,
-//! and the switch to auto-hinting Qt makes after `FT_Err_Execution_Too_Long`.
+//! and falling back to auto-hinting when TrueType bytecode execution exceeds its instruction budget.
 //!
 //! This backend uses upstream crates.io `skrifa` + `ab_glyph_rasterizer` (with CFF gamma-corrected
 //! blending reported via [`GlyphFace::gamma_corrected_blending`]).
@@ -544,7 +544,7 @@ impl SkrifaFace {
         div_fix(ysize, i64::from(self.units_per_em))
     }
 
-    /// `qRound(pixelSize * 64)`: the 26.6 size FreeType symbol charmap sets.
+    /// Rounds pixel size to 26.6 fixed-point units (`round(pixel_size * 64)`).
     fn ysize(px: f32) -> i64 {
         (f64::from(px) * 64.0 + 0.5).floor() as i64
     }

@@ -2,7 +2,7 @@
 //! `libfontconfig`, loaded at run time, as far as Qt's `fontconfig catalog` uses it
 //! : the list of every font file with the properties Qt
 //! registers (`FcFontList`), the families fontconfig sorts for a pattern (`FcFontSort`, which
-//! `fallbacksForFamily` returns) and the character set of the font that matches a family
+//! fallback family resolution returns) and the character set of the font that matches a family
 //! (`FcFontMatch`, which `fontconfig fallback character coverage check` asks).
 //!
 //! Without the library (or under Miri, which cannot call it) every function answers `None`: the
@@ -12,7 +12,7 @@ use crate::text::font::StyleHint;
 use crate::text::font_database::fc_family_for_style_hint;
 
 /// What `FcFontList` reports about one font (one face of a collection, one named instance of a
-/// variable font), the properties `populateFromPattern` reads.
+/// variable font), the font properties extracted from a fontconfig pattern.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RawFace {
     /// Every `FC_FAMILY` value; the first is the family, the others aliases or subfamilies.
@@ -550,7 +550,7 @@ mod imp {
         Some(faces)
     }
 
-    /// The part of `populateFromPattern` that reads a pattern.
+    /// Extracts font metadata fields from a fontconfig pattern.
     fn raw_face(fc: &FontConfig, pattern: &Pattern<'_>) -> Option<RawFace> {
         let mut families = Vec::new();
         while let Some(name) = pattern.string(c"family", families.len() as i32) {
