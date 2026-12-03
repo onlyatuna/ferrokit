@@ -1,8 +1,11 @@
 ferrokit
 Copyright (C) 2026 The ferrokit contributors
 
-ferrokit is dual-licensed under the MIT License or the Apache License, Version 2.0
-(SPDX: MIT OR Apache-2.0). See LICENSE-MIT and LICENSE-APACHE for the full license texts.
+`ferrokit-gui`, `ferrokit-platform`, `ferrokit-widgets`, `ferrokit-derive`, `ferrokit-model`, and
+`fuzz` are dual-licensed under the MIT License or the Apache License, Version 2.0
+(SPDX: MIT OR Apache-2.0; see LICENSE-MIT and LICENSE-APACHE). `ferrokit-core` is licensed
+under `(MIT OR Apache-2.0) AND BSD-3-Clause` due to Robert Penner's easing equations in
+`crates/ferrokit-core/src/animation/easing.rs` (see LICENSES/BSD-3-Clause.txt).
 
 
 Compatibility
@@ -23,10 +26,11 @@ Equations (LICENSES/BSD-3-Clause.txt):
 
 Reference data
 --------------
-Expected values in many tests (for example crates/ferrokit-widgets/tests/fixtures/layout_qt_oracle.txt,
-and the numbers in the text, layout and style sheet tests) were measured by running Qt through
-PySide6 6.11.2 (Qt 6.11.2). The file fixtures/layout_qt_oracle_known.txt next to it lists the cases
-where ferrokit differs from Qt; they were recorded the same way.
+Expected values in test fixtures (under `crates/ferrokit-gui/tests/data/` and
+`crates/ferrokit-widgets/tests/fixtures/`, excluded from published crate packages) are black-box
+behavioral measurements recorded using PySide6 6.11.2 / 6.12.0 (Qt 6.11.2 / 6.12.0) and
+FreeType 2.14.2. The file `fixtures/layout_qt_oracle_known.txt` lists the cases where ferrokit
+differs from Qt; they were recorded the same way.
 
 
 Trademarks
