@@ -610,7 +610,7 @@ impl Widget for Button {
                 font: &self.styled_font(&style),
                 state: self.state,
                 enabled: self.base.is_enabled(),
-                // `QStyleSheetStyle` draws the box of a button the style sheet gives a background
+                // The style sheet renderer draws the box of a button the style sheet gives a background
                 // or border to, and no focus rectangle.
                 focused: self.has_focus()
                     && style.background_color.is_none()

@@ -66,7 +66,7 @@ pub struct ButtonStyleOption<'a> {
     pub border_color: Color,
     pub border_radius: f32,
     /// Width of the border a style sheet gives the button (`border: Npx solid ...`). `Some` draws the
-    /// box like `QStyleSheetStyle` (`QRenderRule::drawBackground` + `drawBorder`); `None` is the
+    /// box with style-sheet background and border painting; `None` is the
     /// style's own frame.
     pub border_width: Option<f32>,
 }

@@ -1,27 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Linux/Unix glyph backend: `skrifa` hinted outlines rasterized with `ab_glyph_rasterizer`.
 //!
-//! A glyph goes through the steps FreeType glyph backend takes it through:
+//! Each glyph goes through:
 //!
-//! * `FT_Set_Char_Size(face, xsize, ysize, 0, 0)` with `ysize = qRound(pixelSize * 64)`
-//!   (FreeType symbol charmap);
-//! * `FT_Load_Glyph` with Qt's load flags (FreeType glyph backend): `FT_LOAD_NO_HINTING` for
-//!   [`HintStyle::HintNone`], else `FT_LOAD_TARGET_LIGHT` for [`HintStyle::HintLight`] and
-//!   `FT_LOAD_TARGET_NORMAL` for the other two. FreeType then hints a TrueType glyph in light mode
-//!   with its auto-hinter (the TrueType driver does not hint lightly) and a CFF glyph with the CFF
-//!   driver; in normal mode a TrueType font with no `fpgm` and a tiny `prep` goes to the
-//!   auto-hinter too, and a tricky font never does. skrifa follows the
-//!   same rules (`Engine::Auto`, `Engine::AutoFallback`, `require_interpreter`). Its outline
-//!   points are 26.6 fixed-point values;
-//! * `FT_Set_Transform(face, &matrix, &delta)`: the device scale (glyphs are then loaded
-//!   unhinted, `loadGlyphFor`) and the sub-pixel position the raster engine asks for, applied to
-//!   the outline after hinting;
+//! * sizing at rounded pixel size (`round(pixelSize * 64)` in 26.6 fixed-point);
+//! * hinting mode selection: unhinted for [`HintStyle::HintNone`], light auto-hinting for
+//!   [`HintStyle::HintLight`], and full hinting for the remaining styles (falling back to the
+//!   auto-hinter for TrueType fonts without `fpgm`/minimal `prep`, except tricky fonts, via
+//!   `skrifa`'s `Engine::Auto`, `Engine::AutoFallback`, and `require_interpreter`);
+//! * post-hinting device-scale transform and sub-pixel shift;
 //! * anti-aliased area-coverage rasterization via `ab_glyph_rasterizer`.
 //!
-//! The advance a glyph is laid out with is `recalcAdvances`': the linear advance
-//! (`linearHoriAdvance >> 10`) when the engine uses design metrics (hint style none or light),
-//! else `TRUNC(ROUND(advance.x))` of the hinted glyph. Character map, line metrics, average width
-//! and outlines for paths come from [`OutlineFace`], as they did before this backend existed.
+//! Layout advances use linear design metrics (`linearHoriAdvance >> 10`) for unhinted/light modes
+//! and rounded hinted advances (`TRUNC(ROUND(advance.x))`) otherwise. Character map, line metrics,
+//! average width and outlines for paths come from [`OutlineFace`].
 //!
 //! Not covered: LCD glyphs (Qt renders them only for `Format_A32`, which its raster engine asks for
 //! only when painting a widget, never for a `QImage`), embedded bitmaps and colour glyphs (left to

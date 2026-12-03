@@ -2,7 +2,7 @@
 //! Where a style sheet applies, and who is told when it changes.
 //!
 //! Qt: a widget's sheet applies to that widget
-//! and its subtree; `QStyleSheetStyle::repolish(w)` sends `StyleChange` to `w` and every
+//! and its subtree; Repolishing `w` sends `StyleChange` to `w` and every
 //! descendant. A top-level window is a `QWidget`, so
 //! `setStyleSheet` on a window reaches only that window. `QApplication::setStyleSheet`
 //! repolishes every widget of every window. `StyleChange` is

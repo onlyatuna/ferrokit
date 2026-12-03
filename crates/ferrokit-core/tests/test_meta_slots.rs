@@ -91,7 +91,7 @@ fn slot_without_return_value_is_invalid_variant() {
 
 #[test]
 fn slot_signature_rejects_argument_of_wrong_type_without_running() {
-    // Qt: invokeImpl checks argument types before calling the slot.
+    // Invocation checks argument types before calling the slot.
     let mut probe = new_probe();
     let r =
         probe

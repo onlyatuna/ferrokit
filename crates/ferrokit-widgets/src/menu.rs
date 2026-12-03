@@ -35,7 +35,7 @@ const RIGHT_PADDING: i32 = 8;
 const MIN_WIDTH: i32 = 120;
 const SUBMENU_OVERLAP: i32 = 2;
 const ICON_SIZE: i32 = 16;
-/// Extra width `QStyleSheetStyle` adds after the check indicator in `CT_MenuItem`.
+/// Extra width added after the check indicator in `CT_MenuItem`.
 const CHECK_GAP: i32 = 4;
 
 fn native_style() -> ferrokit_platform::NativeStyle {
@@ -63,7 +63,7 @@ fn check_indicator() -> i32 {
 /// Box model and palette of a style-sheet-driven menu (a menu, the menu,
 /// the menu rules). Without it a menu keeps its built-in look.
 ///
-/// Geometry follows `QStyleSheetStyle`: a row is as tall as the *menu font* (`row_font`,
+/// Geometry follows style-sheet menu rules: a row is as tall as the *menu font* (`row_font`,
 /// not the item's `font-size`) plus the item padding, a menu is as wide as the widest text
 /// in `row_font` plus left/right padding and 20 px for the check column when any item is
 /// checkable, and the first row starts below the 1 px frame and the a menu padding.
@@ -2079,7 +2079,7 @@ impl Menu {
 
         if action.is_checkable() && action.is_checked() {
             if style.is_some() && !action.is_exclusive_in_group() {
-                // `QStyleSheetStyle` draws the check through the base style's
+                // The menu renderer draws the check through the base style's
                 // `PE_IndicatorMenuCheckMark`, in a box of `check_indicator()` px at the item's
                 // left edge (`positionRect`: AlignLeft | AlignVCenter, padding origin),
                 // coloured like the item text.

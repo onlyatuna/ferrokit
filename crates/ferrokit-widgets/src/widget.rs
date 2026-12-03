@@ -2064,7 +2064,7 @@ impl WidgetBase {
         }
     }
 
-    /// Resolves this widget's style the way `QStyleSheetStyle` does: the application sheet,
+    /// Resolves this widget's cascaded style sheet: the application sheet,
     /// then the sheets of its ancestors from the outermost inwards, then its own sheet.
     ///
     /// An ancestor that is mutably borrowed (it is the widget currently being driven) ends the

@@ -435,7 +435,7 @@ impl Widget for ProgressBar {
     /// `QProgressBar::sizeHint` through stylesheet resolution
     /// (5485-5490`): the content size is
     /// transposed for a vertical bar, clamped to `max-*` and expanded to `min-*` (both content-box,
-    /// `QRenderRule::adjustSize`), then the border and padding are added.
+    /// box-model size adjustment), then the border and padding are added.
     fn size_hint(&self) -> Size {
         let style = self.resolved_groove_style();
         let font = self.styled_font(&style);

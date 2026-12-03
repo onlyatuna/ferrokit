@@ -886,7 +886,7 @@ pub(crate) fn write_html(blocks: &[TextBlock], title: &str) -> String {
         };
         html.push('<');
         html.push_str(tag);
-        // `QTextHtmlExporter::emitAlignment`: nothing for Left.
+        // Alignment export: nothing emitted for Left.
         let align = b.block_format.alignment;
         if !align.contains(Alignment::LEFT) {
             let named = [

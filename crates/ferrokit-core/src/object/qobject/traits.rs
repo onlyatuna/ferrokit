@@ -336,7 +336,7 @@ pub trait QObject: std::any::Any {
     }
 
     /// Invokes a method with an explicit connection type (`the meta-object(obj, name,
-    /// Qt::ConnectionType,...)`, `invokeMethodImpl`).
+    /// Qt::ConnectionType,...`).
     ///
     /// `Direct` invokes in the caller. `Auto` is `Direct` when the object lives on the calling thread
     /// (or is unregistered), otherwise it is queued. `Queued` and `BlockingQueued` are delegated to

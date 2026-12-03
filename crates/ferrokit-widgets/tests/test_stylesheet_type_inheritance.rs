@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! A QSS type selector matches the class and every class it inherits from.
 //!
-//! `QStyleSheetStyleSelector::nodeNameEquals` walks `metaObject()->superClass()`
+//! Selector type matching walks the super-class chain
 //!, so `QFrame { }` styles a `QLabel` and `QAbstractButton { }`
 //! a `QPushButton`, but not the other way round. A type selector weighs the same whichever class
 //! it names, so between `QLabel` and `QFrame` the later rule wins.

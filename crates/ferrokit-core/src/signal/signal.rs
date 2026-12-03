@@ -305,7 +305,7 @@ struct Subscriber<T> {
     conn_type: ConnectionType,
     dispatcher: SlotDispatcher<T>,
     /// Cleared the moment the connection is severed. `emit` re-checks it before every call,
-    /// like `doActivate` re-checks `c->receiver`.
+    /// re-checking each connection's receiver before invoking.
     connected: Arc<AtomicBool>,
     /// Qt `UniqueConnection` key: explicit [`SlotKey`] identity; `None` for other connections.
     slot_key: Option<SlotKey>,
@@ -584,13 +584,13 @@ impl<T> Signal<T> {
     }
 
     /// Emits the signal to all connected subscribers.
-    /// Modeled after Qt:doActivate`.
+    /// Modeled after Qt's signal emission protocol.
     ///
     /// A signal that has an owner (`Signal::with_owner`) stops when its owner is destroyed, even
     /// by one of its own slots: the slots after that one are not called, however they were
     /// connected (`connect`, `connect_object`, queued or not), and an emission started on an owner
     /// that is already gone calls none. In Qt `~QObject` disconnects every receiver and zeroes the
-    /// connection counter before it deletes the children, and `doActivate` leaves its loop
+    /// connection counter before it deletes the children, and signal emission stops its loop
     /// (4431). An owner counts as gone from the first step of its
     /// destruction. A nested emission ends only the emissions whose owner was destroyed; the
     /// others go on. A signal without an owner has nothing to lose and always runs to the end.
@@ -613,7 +613,7 @@ impl<T> Signal<T> {
 
     /// Emits the signal of an owner that is being destroyed: the owner's blocked flag and its
     /// liveness token are not consulted, and the emission does not end when the owner is gone.
-    /// This is how `destroyed` is delivered (Qt `~QObject` clears `blockSig` before it emits
+    /// This is how `destroyed` is delivered (Qt `~QObject` clears the signal-block flag before it emits
     /// `destroyed`); every other signal uses [`Signal::emit`].
     pub(crate) fn emit_while_owner_dying(&self, value: &T) {
         self.emit_impl(value, false);
@@ -655,7 +655,7 @@ impl<T> Signal<T> {
                 let _ = catch_unwind(AssertUnwindSafe(|| (bound.on_skip)()));
                 continue;
             }
-            // Qt `doActivate` removes a single-shot connection before invoking it; a re-entrant
+            // Signal emission removes a single-shot connection before invoking it; a re-entrant
             // emit then cannot reach the slot again. `disconnect` also retires the registry entry.
             if sub.single_shot && !self.disconnect(sub.id) {
                 continue;
@@ -670,7 +670,7 @@ impl<T> Signal<T> {
             let is_same_thread = target_thread.map_or(true, |thread| thread == current_thread);
 
             // Python/PySide6 isolates a raising slot (sys.excepthook) and continues with the
-            // remaining slots; Qt's doActivate has no such containment. The panic hook logs it.
+            // remaining slots; Qt's signal emission has no such containment. The panic hook logs it.
             let _ = catch_unwind(AssertUnwindSafe(|| match sub.conn_type {
                 ConnectionType::Direct => match &sub.dispatcher {
                     SlotDispatcher::Direct(slot) => slot(value),
@@ -771,7 +771,7 @@ impl<T: 'static> Signal<T> {
     /// Connects this signal to `target` (Qt `connect(sender, signal, target_signal)`): every
     /// emission re-emits `target` with the same value. The connection is direct, so `target`'s
     /// slots run inside this emit; `sender()` seen by them is the owner of `target`, as in Qt's
-    /// `doActivate` for the second signal.
+    /// signal emission for the second signal.
     pub fn connect_signal(&self, target: &Signal<T>) -> ConnectionId {
         let target = target.clone();
         self.connect(move |value: &T| target.emit(value))

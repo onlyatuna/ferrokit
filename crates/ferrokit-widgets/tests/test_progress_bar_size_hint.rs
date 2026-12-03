@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `QProgressBar::sizeHint`/`minimumSizeHint`, passed through
-//! `QStyleSheetStyle::sizeFromContents(CT_ProgressBar)`.
+//! `CT_ProgressBar` contents-size calculation.
 //! Expected numbers are PySide6 measurements (cases P4-P15) taken
 //! with explicit `font-family`/`font-size` so they do not depend on the application font.
 #![cfg(windows)]
@@ -94,7 +94,7 @@ fn test_vertical_progress_bar_hint_is_transposed_before_the_style() {
 #[test]
 fn test_vertical_progress_bar_min_max_are_not_transposed() {
     // PySide6 P11: QSS `min-width`/`max-width` are widget coordinates whatever the orientation:
-    // minimumSize 5x0, maximumSize 5xQWIDGETSIZE_MAX (`QStyleSheetStyle::setGeometry`).
+    // minimumSize 5x0, maximumSize 5xQWIDGETSIZE_MAX.
     let mut p = ProgressBar::new();
     p.set_style_sheet("QProgressBar { border: none; min-width: 5px; max-width: 5px; }");
     p.set_orientation(Orientation::Vertical);
@@ -105,7 +105,7 @@ fn test_vertical_progress_bar_min_max_are_not_transposed() {
     );
 }
 
-/// QSS `width`/`height` are the contents size (`QRenderRule::contentsSize`). They
+/// QSS `width`/`height` are the contents size (style-sheet contents size). They
 /// are not `min-*`/`max-*`: `setGeometry` sets `minimumSize`/`maximumSize` only for an axis that has
 /// a `min-*`/`max-*` declaration; `CT_ProgressBar` returns
 /// `rule.size(sz)` when there is a contents size.

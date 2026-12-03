@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Linux X11 global hotkeys via dynamically loaded `libX11.so.6` (`XGrabKey` / `XUngrabKey`).
 //!
-//! Mirrors QHotkey's `QHotkeyPrivateX11` design and ferrokit's [`GlobalHotkeyManager`](crate::GlobalHotkeyManager)
+//! Follows ferrokit's [`GlobalHotkeyManager`](crate::GlobalHotkeyManager)
 //! worker-thread architecture:
 //! - Zero extra Cargo dependencies: on Linux, `libX11.so.6` is loaded on demand with
 //!   `dlopen`/`dlsym`. Missing `libX11.so.6`, an unset/empty `DISPLAY`, or an unreachable X server
@@ -43,7 +43,7 @@ const X11_IGNORED_MODIFIER_MASK: u32 = X11_LOCK_MASK | X11_MOD2_MASK;
 /// `XKeyEvent::state` hold mouse-button state (`Button1Mask..=Button5Mask`) and the XKB group.
 const X11_KEYBOARD_MODIFIER_BITS: u32 = 0x00FF;
 
-/// The 4 lock-mask combinations grabbed for every hotkey (matching QHotkey).
+/// The 4 lock-mask combinations grabbed for every hotkey on X11.
 const X11_LOCK_MASK_VARIANTS: [u32; 4] = [
     0,
     X11_LOCK_MASK,

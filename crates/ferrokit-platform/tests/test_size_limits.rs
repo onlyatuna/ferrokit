@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Native size limits from logical ones, independent of the platform: `toNativeSizeConstrained`
+//! Native size limits from logical ones, independent of the platform:
 //! and the way Win32 `MINMAXINFO` constraint calculation
 //! chooses which `MINMAXINFO` fields to write. Pure functions: this is not a test of
 //! any window system.
@@ -135,7 +135,7 @@ fn a_maximum_that_scales_past_no_maximum_is_not_reported() {
 
 #[test]
 fn a_maximum_of_zero_is_reported_like_qt_does() {
-    // `toNativeSizeConstrained` leaves 0 alone, and 0 is below QWINDOWSIZE_MAX, so Qt writes it.
+    // Native size constraint mapping leaves 0 alone, and 0 is below QWINDOWSIZE_MAX, so Qt writes it.
     assert_eq!(
         max_only((0, 300)).native_track(1.5).max,
         (Some(0), Some(450))

@@ -158,7 +158,11 @@ def build_font():
     fb.setupGlyf(glyphs)
     fb.setupHorizontalMetrics({n: (adv[n], 40 if adv[n] else 0) for n in order})
     fb.setupHorizontalHeader(ascent=800, descent=-224)
-    fb.setupNameTable({"familyName": "FerrokitOracleText", "styleName": "Regular"})
+    fb.setupNameTable({
+        "familyName": "FerrokitOracleText",
+        "styleName": "Regular",
+        "copyright": "Original work of the ferrokit contributors, MIT OR Apache-2.0",
+    })
     fb.setupOS2(sTypoAscender=800, sTypoDescender=-224, usWinAscent=800, usWinDescent=224,
                 sTypoLineGap=0)
     fb.setupPost()

@@ -2,7 +2,7 @@
 //! Signal emitter binding: block state and sender tracking.
 //!
 //! Qt reference
-//! - `QObject::doActivate` reads the emitter's own `blockSig` flag and does not
+//! - Signal emission reads the emitter's own signal-block flag and does not
 //!   consult the global object registry, so an unregistered emitter can still block its signals.
 //! - `QObject::blockSignals` only toggles that per-object flag.
 //! - A signal emitted with no sender leaves `QObject::sender()` as `nullptr` for the slot, even when
