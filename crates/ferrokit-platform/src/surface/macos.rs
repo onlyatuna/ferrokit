@@ -112,33 +112,20 @@ impl CocoaLayerSurface {
         // `width * height * 4` (`buffer_len`), matching bytes-per-row `width * 4`; the provider
         // holds its own retained copy, so the image never reads `pixel_buffer` after the call.
         // `setContents:` takes an object and a `CGImageRef` is accepted there;
-        // `contentsAreFlipped` returns BOOL; `CATransaction` `begin`/`commit` take no arguments.
+        // `CATransaction` `begin`/`commit` take no arguments.
         unsafe {
             use core_graphics::*;
             let color_space = CGColorSpaceCreateDeviceRGB();
-            // Qt never lets Core Animation hold memory it will write again: the flushed
-            // IOSurface stays untouched while in use (163,347,392-402).
             // The layer keeps this image after we return, so it gets its own copy of the frame;
             // `pixel_buffer` is overwritten by the next present and reallocated by `resize`.
-            // The content view is flipped like the platform NSView, so its layer
-            // flips contents when rendering ([CALayer contentsAreFlipped]); the copy then stores
-            // the rows bottom-up, and the frame's first row still shows at the top.
+            // `CGImage` stores rows top-to-bottom, and Core Animation maps top-down `CGImage`
+            // contents directly to screen top-down on the view's backing `CALayer`.
             let len = self.pixel_buffer.len();
             let data = CFDataCreateMutable(std::ptr::null(), len as isize);
             if !data.is_null() {
                 CFDataSetLength(data, len as isize);
                 let copy = std::slice::from_raw_parts_mut(CFDataGetMutableBytePtr(data), len);
-                if ObjcMsg::send_bool_return(layer, Sel::register("contentsAreFlipped")) {
-                    let stride = (self.width * 4) as usize;
-                    for (dst, src) in copy
-                        .chunks_exact_mut(stride)
-                        .zip(self.pixel_buffer.chunks_exact(stride).rev())
-                    {
-                        dst.copy_from_slice(src);
-                    }
-                } else {
-                    copy.copy_from_slice(&self.pixel_buffer);
-                }
+                copy.copy_from_slice(&self.pixel_buffer);
             }
             let provider = CGDataProviderCreateWithCFData(data);
             if !data.is_null() {
