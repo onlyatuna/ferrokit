@@ -231,6 +231,8 @@ mod cg {
             bitmap_info: u32,
         ) -> CGContextRef;
         pub fn CGContextDrawImage(context: CGContextRef, rect: CGRect, image: CGImageRef);
+        pub fn CGContextTranslateCTM(context: CGContextRef, tx: f64, ty: f64);
+        pub fn CGContextScaleCTM(context: CGContextRef, sx: f64, sy: f64);
         pub fn CGContextRelease(context: CGContextRef);
         pub fn CFRetain(object: *const c_void) -> *const c_void;
         pub fn CFRelease(object: *const c_void);
@@ -1099,6 +1101,7 @@ mod checks {
         // before `rgba` is read again). `space` and `context` come from the Create calls above
         // and are released once each; a null `context` is not checked, as the arguments are valid
         // for an 8-bit RGBA context. `layer` is the live content layer on the main thread.
+        let flipped = yes(layer, "isGeometryFlipped");
         unsafe {
             let space = cg::CGColorSpaceCreateDeviceRGB();
             let context = cg::CGBitmapContextCreate(
@@ -1110,6 +1113,10 @@ mod checks {
                 space,
                 cg::ALPHA_PREMULTIPLIED_LAST | cg::BYTE_ORDER_32_BIG,
             );
+            if flipped {
+                cg::CGContextTranslateCTM(context, 0.0, 100.0);
+                cg::CGContextScaleCTM(context, 1.0, -1.0);
+            }
             let _: () = send1(layer, "renderInContext:", context);
             cg::CGContextRelease(context);
             cg::CGColorSpaceRelease(space);
