@@ -1096,12 +1096,12 @@ mod checks {
         ));
         // A bitmap context's first memory row is its top edge.
         let mut rgba = vec![0u8; 100 * 100 * 4];
+        let flipped = yes(layer, "isGeometryFlipped");
         // SAFETY: [inferred] `rgba` holds `100 * 100 * 4` bytes, exactly the `width * height *
         // bytes_per_row` the context is created with, and outlives it (the context is released
         // before `rgba` is read again). `space` and `context` come from the Create calls above
         // and are released once each; a null `context` is not checked, as the arguments are valid
         // for an 8-bit RGBA context. `layer` is the live content layer on the main thread.
-        let flipped = yes(layer, "isGeometryFlipped");
         unsafe {
             let space = cg::CGColorSpaceCreateDeviceRGB();
             let context = cg::CGBitmapContextCreate(
