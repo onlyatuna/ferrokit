@@ -231,6 +231,8 @@ mod cg {
             bitmap_info: u32,
         ) -> CGContextRef;
         pub fn CGContextDrawImage(context: CGContextRef, rect: CGRect, image: CGImageRef);
+        pub fn CGContextTranslateCTM(context: CGContextRef, tx: f64, ty: f64);
+        pub fn CGContextScaleCTM(context: CGContextRef, sx: f64, sy: f64);
         pub fn CGContextRelease(context: CGContextRef);
         pub fn CFRetain(object: *const c_void) -> *const c_void;
         pub fn CFRelease(object: *const c_void);
@@ -1094,6 +1096,7 @@ mod checks {
         ));
         // A bitmap context's first memory row is its top edge.
         let mut rgba = vec![0u8; 100 * 100 * 4];
+        let flipped = yes(layer, "isGeometryFlipped");
         // SAFETY: [inferred] `rgba` holds `100 * 100 * 4` bytes, exactly the `width * height *
         // bytes_per_row` the context is created with, and outlives it (the context is released
         // before `rgba` is read again). `space` and `context` come from the Create calls above
@@ -1110,6 +1113,10 @@ mod checks {
                 space,
                 cg::ALPHA_PREMULTIPLIED_LAST | cg::BYTE_ORDER_32_BIG,
             );
+            if flipped {
+                cg::CGContextTranslateCTM(context, 0.0, 100.0);
+                cg::CGContextScaleCTM(context, 1.0, -1.0);
+            }
             let _: () = send1(layer, "renderInContext:", context);
             cg::CGContextRelease(context);
             cg::CGColorSpaceRelease(space);
